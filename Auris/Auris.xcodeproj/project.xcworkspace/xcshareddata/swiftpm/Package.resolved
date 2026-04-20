@@ -1,5 +1,4 @@
 {
-  "originHash" : "4d4c0c454a5c3f073235c8b5c6c11cbc97ec789e2d78bfb7375eb1c4d4d2e03f",
   "pins" : [
     {
       "identity" : "f5-tts-swift",
@@ -74,5 +73,5 @@
       }
     }
   ],
-  "version" : 3
+  "version" : 2
 }
