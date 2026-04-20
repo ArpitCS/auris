@@ -2,6 +2,7 @@ import Foundation
 @preconcurrency import F5TTS
 @preconcurrency import MLX
 import Vocos
+import Combine
 
 enum ModelState: Hashable {
 	case notLoaded

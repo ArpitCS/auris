@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 enum AurisColors {
     static let background = Color(hex: "#F5F3EE")
@@ -15,19 +18,72 @@ enum AurisColors {
 }
 
 enum AurisFonts {
-    static let displayTitle = Font.custom("Newsreader-Regular", size: 36)
-    static let headingSerif = Font.custom("Newsreader-Regular", size: 18)
-    static let headingSerifItalic = Font.custom("Newsreader-Italic", size: 18)
-    static let brandTitle = Font.custom("LiberationSerif-Italic", size: 20)
-    static let body = Font.custom("Manrope-Regular", size: 16)
-    static let bodyBold = Font.custom("Manrope-Bold", size: 16)
-    static let caption = Font.custom("Manrope-Regular", size: 14)
-    static let small = Font.custom("Manrope-Regular", size: 12)
+    static let displayTitle = resolve(
+        candidates: ["Newsreader-Regular", "Newsreader Roman", "Newsreader"],
+        size: 36,
+        fallback: .system(size: 36, weight: .regular, design: .serif)
+    )
+
+    static let headingSerif = resolve(
+        candidates: ["Newsreader-Regular", "Newsreader Roman", "Newsreader"],
+        size: 18,
+        fallback: .system(size: 18, weight: .regular, design: .serif)
+    )
+
+    static let headingSerifItalic = resolve(
+        candidates: ["Newsreader-Italic", "Newsreader Italic", "Newsreader"],
+        size: 18,
+        fallback: .system(size: 18, weight: .regular, design: .serif).italic()
+    )
+
+    static let brandTitle = resolve(
+        candidates: ["LiberationSerif-Italic", "Liberation Serif Italic", "Times New Roman Italic"],
+        size: 20,
+        fallback: .system(size: 20, weight: .regular, design: .serif).italic()
+    )
+
+    static let body = resolve(
+        candidates: ["Manrope-Regular", "Manrope"],
+        size: 16,
+        fallback: .system(size: 16, weight: .regular)
+    )
+
+    static let bodyBold = resolve(
+        candidates: ["Manrope-Bold", "Manrope"],
+        size: 16,
+        fallback: .system(size: 16, weight: .bold)
+    )
+
+    static let caption = resolve(
+        candidates: ["Manrope-Regular", "Manrope"],
+        size: 14,
+        fallback: .system(size: 14, weight: .regular)
+    )
+
+    static let small = resolve(
+        candidates: ["Manrope-Regular", "Manrope"],
+        size: 12,
+        fallback: .system(size: 12, weight: .regular)
+    )
 
     // Tracking values are defined separately because SwiftUI Font does not embed kerning.
     static let displayTitleTracking: CGFloat = -0.9
     static let headingSerifTracking: CGFloat = -0.45
     static let headingSerifItalicTracking: CGFloat = -0.45
+
+    private static func resolve(candidates: [String], size: CGFloat, fallback: Font) -> Font {
+        #if os(macOS)
+        for name in candidates where NSFont(name: name, size: size) != nil {
+            return Font.custom(name, size: size)
+        }
+        return fallback
+        #else
+        if let first = candidates.first {
+            return Font.custom(first, size: size)
+        }
+        return fallback
+        #endif
+    }
 }
 
 enum AurisSpacing {

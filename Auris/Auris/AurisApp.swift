@@ -11,7 +11,8 @@ import SwiftUI
 struct AurisApp: App {
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            AppShell()
         }
+        .windowStyle(.hiddenTitleBar)
     }
 }

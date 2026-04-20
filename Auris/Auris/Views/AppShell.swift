@@ -1,0 +1,239 @@
+import AppKit
+import Combine
+import SwiftUI
+
+@MainActor
+final class AppRouter: ObservableObject {
+    @Published var selectedRoute: AppRoute = .library
+    @Published private(set) var lastActiveReaderID = UUID()
+
+    func openActiveReader(audiobookID: UUID? = nil) {
+        if let audiobookID {
+            lastActiveReaderID = audiobookID
+        }
+        selectedRoute = .activeReader(audiobookID: lastActiveReaderID)
+    }
+}
+
+enum AppRoute: Hashable {
+    case library
+    case newProject
+    case activeReader(audiobookID: UUID)
+    case voiceLab
+    case settings
+}
+
+struct AppShell: View {
+    @StateObject private var router = AppRouter()
+    @State private var showSettingsSheet = false
+    @State private var hasAppliedSavedWindowFrame = false
+
+    @AppStorage("auris.window.width") private var windowWidth = 1200.0
+    @AppStorage("auris.window.height") private var windowHeight = 800.0
+    @AppStorage("auris.window.originX") private var windowOriginX = 120.0
+    @AppStorage("auris.window.originY") private var windowOriginY = 120.0
+
+    var body: some View {
+        NavigationSplitView {
+            SidebarView(
+                router: router,
+                onSettingsTap: {
+                    router.selectedRoute = .settings
+                    showSettingsSheet = true
+                },
+                onSupportTap: openSupport
+            )
+            .frame(width: 256)
+            .navigationSplitViewColumnWidth(min: 256, ideal: 256, max: 256)
+        } detail: {
+            detailView
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(AurisColors.background)
+        }
+        .frame(minWidth: 1024, minHeight: 700)
+        .background(
+            WindowFramePersistenceView(
+                onWindowReady: applySavedWindowFrameIfNeeded,
+                onFrameChanged: persistWindowFrame
+            )
+        )
+        .overlay(alignment: .topLeading) {
+            Button("Open Settings") {
+                router.selectedRoute = .settings
+                showSettingsSheet = true
+            }
+            .keyboardShortcut(",", modifiers: .command)
+            .opacity(0.0001)
+            .frame(width: 1, height: 1)
+            .accessibilityHidden(true)
+        }
+        .sheet(isPresented: $showSettingsSheet, onDismiss: {
+            if case .settings = router.selectedRoute {
+                router.selectedRoute = .library
+            }
+        }) {
+            settingsSheet
+        }
+        .onChange(of: router.selectedRoute) { _, newRoute in
+            if case .settings = newRoute {
+                showSettingsSheet = true
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var detailView: some View {
+        switch router.selectedRoute {
+        case .library:
+            RoutePlaceholderView(title: "Library", subtitle: "Your volumes and collections.")
+        case .newProject:
+            RoutePlaceholderView(title: "New Project", subtitle: "Import text and begin a new audiobook.")
+        case .activeReader(let audiobookID):
+            RoutePlaceholderView(
+                title: "Active Reader",
+                subtitle: "Currently reading audiobook: \(audiobookID.uuidString)"
+            )
+        case .voiceLab:
+            RoutePlaceholderView(title: "Voice Lab", subtitle: "Manage and refine voice profiles.")
+        case .settings:
+            RoutePlaceholderView(title: "Settings", subtitle: "Adjust app preferences.")
+        }
+    }
+
+    private var settingsSheet: some View {
+        VStack(alignment: .leading, spacing: AurisSpacing.lg) {
+            Text("Settings")
+                .font(AurisFonts.displayTitle)
+                .tracking(AurisFonts.displayTitleTracking)
+                .foregroundStyle(AurisColors.textPrimary)
+
+            Text("Preferences will appear here.")
+                .font(AurisFonts.body)
+                .foregroundStyle(AurisColors.textSecondary)
+
+            HStack {
+                Spacer()
+                Button("Done") {
+                    showSettingsSheet = false
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(AurisColors.accent)
+            }
+        }
+        .padding(AurisSpacing.xl)
+        .frame(minWidth: 520, minHeight: 360)
+        .background(AurisColors.background)
+    }
+
+    private func openSupport() {
+        guard let url = URL(string: "https://github.com") else {
+            return
+        }
+        NSWorkspace.shared.open(url)
+    }
+
+    private func applySavedWindowFrameIfNeeded(window: NSWindow) {
+        guard !hasAppliedSavedWindowFrame else { return }
+        hasAppliedSavedWindowFrame = true
+
+        let size = NSSize(
+            width: max(windowWidth, 1024),
+            height: max(windowHeight, 700)
+        )
+        let origin = NSPoint(x: windowOriginX, y: windowOriginY)
+        let frame = NSRect(origin: origin, size: size)
+        window.setFrame(frame, display: true)
+    }
+
+    private func persistWindowFrame(_ frame: NSRect) {
+        windowWidth = frame.width
+        windowHeight = frame.height
+        windowOriginX = frame.origin.x
+        windowOriginY = frame.origin.y
+    }
+}
+
+private struct RoutePlaceholderView: View {
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AurisSpacing.md) {
+            Text(title)
+                .font(AurisFonts.displayTitle)
+                .tracking(AurisFonts.displayTitleTracking)
+                .foregroundStyle(AurisColors.textPrimary)
+
+            Text(subtitle)
+                .font(AurisFonts.body)
+                .foregroundStyle(AurisColors.textSecondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(AurisSpacing.xl)
+    }
+}
+
+private struct WindowFramePersistenceView: NSViewRepresentable {
+    let onWindowReady: (NSWindow) -> Void
+    let onFrameChanged: (NSRect) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+
+        DispatchQueue.main.async {
+            guard let window = view.window else { return }
+            onWindowReady(window)
+            context.coordinator.observe(window: window, onFrameChanged: onFrameChanged)
+        }
+
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        coordinator.stopObserving()
+    }
+
+    final class Coordinator {
+        private var observers: [NSObjectProtocol] = []
+
+        func observe(window: NSWindow, onFrameChanged: @escaping (NSRect) -> Void) {
+            stopObserving()
+
+            let center = NotificationCenter.default
+            let resizeObserver = center.addObserver(
+                forName: NSWindow.didResizeNotification,
+                object: window,
+                queue: .main
+            ) { _ in
+                onFrameChanged(window.frame)
+            }
+
+            let moveObserver = center.addObserver(
+                forName: NSWindow.didMoveNotification,
+                object: window,
+                queue: .main
+            ) { _ in
+                onFrameChanged(window.frame)
+            }
+
+            observers = [resizeObserver, moveObserver]
+            onFrameChanged(window.frame)
+        }
+
+        func stopObserving() {
+            let center = NotificationCenter.default
+            observers.forEach { center.removeObserver($0) }
+            observers.removeAll()
+        }
+
+        deinit {
+            stopObserving()
+        }
+    }
+}
