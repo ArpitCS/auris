@@ -4,17 +4,96 @@ import AppKit
 #endif
 
 enum AurisColors {
-    static let background = Color(hex: "#F5F3EE")
-    static let backgroundSecondary = Color(hex: "#F5F5F4")
-    static let surface = Color(hex: "#FFFFFF")
-    static let accent = Color(hex: "#7F1D1D")
-    static let accentLight = Color(hex: "#6D2417")
-    static let textPrimary = Color(hex: "#1B1C19")
-    static let textSecondary = Color(hex: "#78716C")
-    static let textTertiary = Color(hex: "#545F6C")
-    static let border = Color(red: 219.0 / 255.0, green: 193.0 / 255.0, blue: 188.0 / 255.0, opacity: 0.3)
-    static let borderStrong = Color(hex: "#E7E5E4")
+    static let background = dynamic(light: "#F5F3EE", dark: "#171513")
+    static let backgroundSecondary = dynamic(light: "#F5F5F4", dark: "#201D1A")
+    static let surface = dynamic(light: "#FFFFFF", dark: "#26211E")
+    static let surfaceElevated = dynamic(light: "#FFFFFF", dark: "#2F2925")
+
+    static let accent = dynamic(light: "#7F1D1D", dark: "#C25757")
+    static let accentLight = dynamic(light: "#6D2417", dark: "#D07A63")
+
+    static let textPrimary = dynamic(light: "#1B1C19", dark: "#F3EEE8")
+    static let textSecondary = dynamic(light: "#78716C", dark: "#B4AAA0")
+    static let textTertiary = dynamic(light: "#545F6C", dark: "#99A7B5")
+
+    static let border = dynamicRGBA(
+        light: (219.0 / 255.0, 193.0 / 255.0, 188.0 / 255.0, 0.30),
+        dark: (104.0 / 255.0, 90.0 / 255.0, 79.0 / 255.0, 0.45)
+    )
+    static let borderStrong = dynamic(light: "#E7E5E4", dark: "#4A423B")
+
+    static let sidebarActiveBackground = dynamicRGBA(
+        light: (231.0 / 255.0, 229.0 / 255.0, 228.0 / 255.0, 0.30),
+        dark: (127.0 / 255.0, 29.0 / 255.0, 29.0 / 255.0, 0.22)
+    )
+
+    static let cardShadowColor = dynamicRGBA(
+        light: (27.0 / 255.0, 28.0 / 255.0, 25.0 / 255.0, 0.08),
+        dark: (0, 0, 0, 0.45)
+    )
+
+    static let floatingShadowColor = dynamicRGBA(
+        light: (0, 0, 0, 0.12),
+        dark: (0, 0, 0, 0.55)
+    )
+
     static let destructive = Color.red
+
+    private static func dynamic(light: String, dark: String) -> Color {
+        dynamicRGBA(light: rgba(from: light), dark: rgba(from: dark))
+    }
+
+    private static func dynamicRGBA(
+        light: (Double, Double, Double, Double),
+        dark: (Double, Double, Double, Double)
+    ) -> Color {
+        #if os(macOS)
+        return Color(
+            NSColor(name: nil) { appearance in
+                let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                let value = isDark ? dark : light
+                return NSColor(
+                    srgbRed: value.0,
+                    green: value.1,
+                    blue: value.2,
+                    alpha: value.3
+                )
+            }
+        )
+        #else
+        return Color(red: light.0, green: light.1, blue: light.2, opacity: light.3)
+        #endif
+    }
+
+    private static func rgba(from hex: String) -> (Double, Double, Double, Double) {
+        let cleaned = hex
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "#", with: "")
+
+        var value: UInt64 = 0
+        Scanner(string: cleaned).scanHexInt64(&value)
+
+        switch cleaned.count {
+        case 3:
+            let r = Double((value >> 8) & 0xF) / 15.0
+            let g = Double((value >> 4) & 0xF) / 15.0
+            let b = Double(value & 0xF) / 15.0
+            return (r, g, b, 1.0)
+        case 6:
+            let r = Double((value >> 16) & 0xFF) / 255.0
+            let g = Double((value >> 8) & 0xFF) / 255.0
+            let b = Double(value & 0xFF) / 255.0
+            return (r, g, b, 1.0)
+        case 8:
+            let r = Double((value >> 24) & 0xFF) / 255.0
+            let g = Double((value >> 16) & 0xFF) / 255.0
+            let b = Double((value >> 8) & 0xFF) / 255.0
+            let a = Double(value & 0xFF) / 255.0
+            return (r, g, b, a)
+        default:
+            return (0, 0, 0, 0)
+        }
+    }
 }
 
 enum AurisFonts {
@@ -111,14 +190,14 @@ struct AurisShadowStyle {
 
 enum AurisShadows {
     static let cardShadow = AurisShadowStyle(
-        color: Color(hex: "1B1C19").opacity(0.08),
+        color: AurisColors.cardShadowColor,
         radius: 32,
         x: 0,
         y: 12
     )
 
     static let floatingShadow = AurisShadowStyle(
-        color: Color.black.opacity(0.12),
+        color: AurisColors.floatingShadowColor,
         radius: 40,
         x: 0,
         y: 8

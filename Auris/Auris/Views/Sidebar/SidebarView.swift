@@ -137,7 +137,7 @@ private struct SidebarLinkRow: View {
             .background(
                 ZStack(alignment: .leading) {
                     if isActive {
-                        Color(red: 231.0 / 255.0, green: 229.0 / 255.0, blue: 228.0 / 255.0, opacity: 0.3)
+                        AurisColors.sidebarActiveBackground
                         Rectangle()
                             .fill(AurisColors.accent)
                             .frame(width: 4)
