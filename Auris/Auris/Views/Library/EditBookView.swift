@@ -1,0 +1,405 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct EditBookView: View {
+    @StateObject private var dataStore = DataStore.shared
+
+    let book: Audiobook
+    let onCancel: () -> Void
+    let onSaved: (Audiobook) -> Void
+
+    @State private var titleText: String
+    @State private var authorText: String
+    @State private var selectedBinding: BindingColor
+    @State private var coverImageURL: URL?
+
+    init(book: Audiobook, onCancel: @escaping () -> Void = {}, onSaved: @escaping (Audiobook) -> Void = { _ in }) {
+        self.book = book
+        self.onCancel = onCancel
+        self.onSaved = onSaved
+
+        _titleText = State(initialValue: book.title)
+        _authorText = State(initialValue: book.author)
+        _selectedBinding = State(initialValue: BindingColor(hex: book.coverColor) ?? .oxblood)
+        _coverImageURL = State(initialValue: book.coverImageURL)
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let horizontalPadding = horizontalPadding(for: width)
+            let columnGap = columnGap(for: width)
+            let panelWidth = panelWidth(
+                for: width,
+                horizontalPadding: horizontalPadding,
+                gap: columnGap
+            )
+
+            HStack(spacing: columnGap) {
+                leftPanel
+                    .frame(width: panelWidth)
+
+                rightPanel
+                    .frame(width: panelWidth)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            .padding(.horizontal, horizontalPadding)
+            .padding(.vertical, AurisSpacing.lg)
+        }
+        .background(AurisColors.background)
+        .frame(width: 800, height: 600)
+    }
+
+    private func panelWidth(for totalWidth: CGFloat, horizontalPadding: CGFloat, gap: CGFloat) -> CGFloat {
+        let available = max(totalWidth - (horizontalPadding * 2) - gap, 0)
+        let ideal = available / 2
+        return min(max(ideal, 300), 352)
+    }
+
+    private func columnGap(for width: CGFloat) -> CGFloat {
+        if width < 860 { return 24 }
+        if width < 980 { return 32 }
+        return 96
+    }
+
+    private func horizontalPadding(for width: CGFloat) -> CGFloat {
+        if width < 860 { return AurisSpacing.md }
+        if width < 980 { return AurisSpacing.lg }
+        return AurisSpacing.xl
+    }
+
+    private var leftPanel: some View {
+        VStack {
+            if let coverURL = coverImageURL, let image = NSImage(contentsOf: coverURL) {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 256, height: 384)
+                    .clipShape(RoundedRectangle(cornerRadius: AurisRadius.card))
+                    .aurisShadow(AurisShadows.floatingShadow)
+            } else {
+                BookCoverPreview(
+                    title: titleText,
+                    author: authorText,
+                    bindingColor: selectedBinding.color
+                )
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var rightPanel: some View {
+        VStack(alignment: .leading, spacing: AurisSpacing.lg) {
+            VStack(alignment: .leading, spacing: AurisSpacing.sm) {
+                Text("Edit Details")
+                    .font(AurisFonts.displayTitle)
+                    .tracking(AurisFonts.displayTitleTracking)
+                    .foregroundStyle(AurisColors.textPrimary)
+
+                Text("Modify details for \(book.title).")
+                    .font(AurisFonts.caption)
+                    .foregroundStyle(AurisColors.textSecondary)
+            }
+
+            labeledInput(
+                label: "Title of the Work",
+                text: $titleText,
+                placeholder: "Enter a title"
+            )
+
+            labeledInput(
+                label: "Author Name",
+                text: $authorText,
+                placeholder: "Enter author name"
+            )
+
+            VStack(alignment: .leading, spacing: AurisSpacing.sm) {
+                Text("Binding Color")
+                    .font(AurisFonts.caption)
+                    .foregroundStyle(AurisColors.textSecondary)
+
+                HStack(spacing: 16) {
+                    ForEach(BindingColor.allCases, id: \.self) { swatch in
+                        Button {
+                            selectedBinding = swatch
+                            coverImageURL = nil // Clear custom image when changing binding color
+                        } label: {
+                            Circle()
+                                .fill(swatch.color)
+                                .frame(width: 32, height: 32)
+                                .overlay {
+                                    if swatch == selectedBinding {
+                                        Circle()
+                                            .stroke(swatch.color, lineWidth: 2)
+                                            .padding(-5)
+                                            .shadow(
+                                                color: swatch.color.opacity(0.35),
+                                                radius: 6,
+                                                x: 0,
+                                                y: 2
+                                            )
+                                    }
+                                }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: AurisSpacing.sm) {
+                Button {
+                    chooseCoverImage()
+                } label: {
+                    HStack(spacing: AurisSpacing.sm) {
+                        Image(systemName: "photo")
+                        Text("Swap Cover Image...")
+                            .font(AurisFonts.body)
+                    }
+                    .foregroundStyle(AurisColors.textPrimary)
+                    .padding(.horizontal, AurisSpacing.md)
+                    .frame(height: 44)
+                    .frame(maxWidth: .infinity)
+                    .background(AurisColors.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: AurisRadius.button))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: AurisRadius.button)
+                            .stroke(AurisColors.border)
+                    }
+                }
+                .buttonStyle(.plain)
+
+                if let fileName = coverImageURL?.lastPathComponent {
+                    HStack {
+                        Text(fileName)
+                            .font(AurisFonts.caption)
+                            .foregroundStyle(AurisColors.textTertiary)
+                            .lineLimit(1)
+                        Spacer()
+                        Button("Remove") {
+                            coverImageURL = nil
+                        }
+                        .font(AurisFonts.caption)
+                        .foregroundStyle(AurisColors.destructive)
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            Spacer()
+
+            HStack(spacing: AurisSpacing.sm) {
+                Button("Cancel") {
+                    onCancel()
+                }
+                .buttonStyle(.plain)
+                .font(AurisFonts.body)
+                .foregroundStyle(AurisColors.textSecondary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
+                .background(AurisColors.surface)
+                .clipShape(RoundedRectangle(cornerRadius: AurisRadius.button))
+                .overlay {
+                    RoundedRectangle(cornerRadius: AurisRadius.button)
+                        .stroke(AurisColors.border)
+                }
+
+                Button {
+                    saveChanges()
+                } label: {
+                    Text("Save")
+                        .font(AurisFonts.body)
+                        .foregroundStyle(AurisColors.surface)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(AurisColors.accent)
+                        .clipShape(RoundedRectangle(cornerRadius: AurisRadius.button))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private func labeledInput(label: String, text: Binding<String>, placeholder: String) -> some View {
+        VStack(alignment: .leading, spacing: AurisSpacing.sm) {
+            Text(label)
+                .font(AurisFonts.caption)
+                .foregroundStyle(AurisColors.textSecondary)
+
+            TextField(placeholder, text: text)
+                .textFieldStyle(.plain)
+                .font(AurisFonts.body)
+                .foregroundStyle(AurisColors.textPrimary)
+                .padding(.horizontal, AurisSpacing.md)
+                .frame(height: 44)
+                .background(AurisColors.surface)
+                .clipShape(RoundedRectangle(cornerRadius: AurisRadius.button))
+                .overlay {
+                    RoundedRectangle(cornerRadius: AurisRadius.button)
+                        .stroke(AurisColors.border)
+                }
+        }
+    }
+
+    private func chooseCoverImage() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canCreateDirectories = false
+        panel.allowedContentTypes = [.image]
+        panel.prompt = "Choose"
+
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                let fileManager = FileManager.default
+                let coversDir = Persistence.appSupportDirectory.appendingPathComponent("covers", isDirectory: true)
+                try fileManager.createDirectory(at: coversDir, withIntermediateDirectories: true)
+                
+                let destURL = coversDir.appendingPathComponent(UUID().uuidString + "." + url.pathExtension)
+                try fileManager.copyItem(at: url, to: destURL)
+                
+                coverImageURL = destURL
+            } catch {
+                print("Failed to save cover image: \(error)")
+            }
+        }
+    }
+
+    private func saveChanges() {
+        let trimmedTitle = titleText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let safeTitle = trimmedTitle.isEmpty ? "Untitled Manuscript" : trimmedTitle
+        let trimmedAuthor = authorText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let safeAuthor = trimmedAuthor.isEmpty ? "Unknown Author" : trimmedAuthor
+
+        let updatedBook = Audiobook(
+            id: book.id,
+            title: safeTitle,
+            author: safeAuthor,
+            coverColor: selectedBinding.hex,
+            coverImageURL: coverImageURL,
+            sourceFileURL: book.sourceFileURL,
+            chapters: book.chapters,
+            voiceProfileID: book.voiceProfileID,
+            createdAt: book.createdAt,
+            lastOpenedAt: book.lastOpenedAt
+        )
+
+        dataStore.updateAudiobook(updatedBook)
+        onSaved(updatedBook)
+    }
+}
+
+private enum BindingColor: CaseIterable {
+    case oxblood
+    case navy
+    case forestGreen
+    case burntOrange
+    case royalBlue
+
+    var hex: String {
+        switch self {
+        case .oxblood: return "#6B1E1E"
+        case .navy: return "#1B2A4A"
+        case .forestGreen: return "#1E3B2F"
+        case .burntOrange: return "#8B3A1C"
+        case .royalBlue: return "#1A3A6B"
+        }
+    }
+
+    var color: Color { Color(hex: hex) }
+    
+    init?(hex: String) {
+        let matched = Self.allCases.first(where: { $0.hex.uppercased() == hex.uppercased() })
+        if let matched {
+            self = matched
+        } else {
+            return nil
+        }
+    }
+}
+
+private struct BookCoverPreview: View {
+    let title: String
+    let author: String
+    let bindingColor: Color
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: AurisRadius.card)
+                .fill(bindingColor)
+
+            LeatherTextureOverlay()
+                .clipShape(RoundedRectangle(cornerRadius: AurisRadius.card))
+
+            VStack(spacing: AurisSpacing.md) {
+                Spacer()
+
+                Text(displayTitle)
+                    .font(AurisFonts.headingSerifItalic)
+                    .tracking(AurisFonts.headingSerifItalicTracking)
+                    .foregroundStyle(Color.white.opacity(0.92))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                    .padding(.horizontal, AurisSpacing.lg)
+
+                Rectangle()
+                    .fill(Color.white.opacity(0.45))
+                    .frame(width: 120, height: 1)
+
+                Text(displayAuthor)
+                    .font(AurisFonts.caption)
+                    .foregroundStyle(Color.white.opacity(0.86))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, AurisSpacing.lg)
+
+                Spacer()
+            }
+        }
+        .frame(width: 256, height: 384)
+        .aurisShadow(AurisShadows.floatingShadow)
+    }
+
+    private var displayTitle: String {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Untitled Manuscript" : trimmed
+    }
+
+    private var displayAuthor: String {
+        let trimmed = author.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Author Name" : trimmed
+    }
+}
+
+private struct LeatherTextureOverlay: View {
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [Color.white.opacity(0.07), Color.black.opacity(0.12)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            Canvas { context, size in
+                for index in 0..<220 {
+                    let x = seededFraction(index * 37 + 11) * size.width
+                    let y = seededFraction(index * 91 + 7) * size.height
+                    let radius = 0.55 + seededFraction(index * 53 + 3) * 1.2
+                    let alpha = 0.035 + seededFraction(index * 17 + 5) * 0.03
+
+                    context.fill(
+                        Path(ellipseIn: CGRect(x: x, y: y, width: radius, height: radius)),
+                        with: .color(Color.white.opacity(alpha))
+                    )
+                }
+            }
+        }
+        .blendMode(.overlay)
+        .allowsHitTesting(false)
+    }
+
+    private func seededFraction(_ seed: Int) -> CGFloat {
+        let value = (seed &* 1103515245 &+ 12345) & 0x7fffffff
+        return CGFloat(value % 1000) / 1000.0
+    }
+}

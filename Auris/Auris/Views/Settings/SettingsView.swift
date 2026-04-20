@@ -14,6 +14,7 @@ struct SettingsView: View {
     @State private var selectedTab: Tab = .general
 
     @State private var isDownloadingModel = false
+    @State private var downloadProgress: Double = 0
     @State private var modelMessage: String?
 
     @State private var audioCacheSizeBytes: Int64 = 0
@@ -188,25 +189,29 @@ struct SettingsView: View {
                                 .foregroundStyle(AurisColors.textSecondary)
                         }
 
-                        if !dataStore.settings.modelIsDownloaded {
+                        if isDownloadingModel {
+                            VStack(alignment: .leading, spacing: AurisSpacing.xs) {
+                                ProgressView(value: downloadProgress, total: 1)
+                                    .progressViewStyle(.linear)
+                                    .tint(AurisColors.accent)
+                                    .frame(maxWidth: 300)
+                                Text("Downloading... \(Int(downloadProgress * 100))%")
+                                    .font(AurisFonts.small)
+                                    .foregroundStyle(AurisColors.textSecondary)
+                            }
+                        } else if !dataStore.settings.modelIsDownloaded {
                             Button {
                                 Task { await downloadModel() }
                             } label: {
                                 HStack(spacing: AurisSpacing.sm) {
-                                    if isDownloadingModel {
-                                        ProgressView()
-                                            .controlSize(.small)
-                                    } else {
-                                        Image(systemName: "arrow.down.circle")
-                                    }
-                                    Text(isDownloadingModel ? "Downloading..." : "Download Model")
+                                    Image(systemName: "arrow.down.circle")
+                                    Text("Download Model")
                                 }
                                 .padding(.horizontal, AurisSpacing.md)
                                 .padding(.vertical, AurisSpacing.sm)
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(AurisColors.accent)
-                            .disabled(isDownloadingModel)
                         }
 
                         if let modelMessage {
@@ -550,10 +555,15 @@ struct SettingsView: View {
     private func downloadModel() async {
         isDownloadingModel = true
         modelMessage = nil
+        downloadProgress = 0
 
         do {
             let modelsDirectory = Persistence.appSupportDirectory.appendingPathComponent("models", isDirectory: true)
-            try await ModelDownloadService.shared.downloadModel(to: modelsDirectory) { _ in }
+            try await ModelDownloadService.shared.downloadModel(to: modelsDirectory) { fraction in
+                Task { @MainActor in
+                    downloadProgress = fraction
+                }
+            }
             updateSettings(
                 modelIsDownloaded: true,
                 modelVersion: dataStore.settings.modelVersion ?? "main"

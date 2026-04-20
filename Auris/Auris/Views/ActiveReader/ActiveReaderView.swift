@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ActiveReaderView: View {
     let audiobook: Audiobook
@@ -14,6 +15,8 @@ struct ActiveReaderView: View {
     @State private var shuffleEnabled = false
     @State private var chapterErrorMessage: String?
     @State private var showGenerationProgressSheet = false
+    @State private var bookToEdit: Audiobook?
+    @State private var bookToDelete: Audiobook?
 
     var body: some View {
         GeometryReader { proxy in
@@ -61,6 +64,49 @@ struct ActiveReaderView: View {
                     showGenerationProgressSheet = false
                 }
             )
+        }
+        .sheet(item: $bookToEdit) { book in
+            EditBookView(book: book, onCancel: {
+                bookToEdit = nil
+            }, onSaved: { _ in
+                bookToEdit = nil
+            })
+        }
+        .alert("Delete Audiobook?", isPresented: Binding(get: { bookToDelete != nil }, set: { if !$0 { bookToDelete = nil } })) {
+            Button("Cancel", role: .cancel) { bookToDelete = nil }
+            Button("Delete", role: .destructive) {
+                if let book = bookToDelete {
+                    dataStore.deleteAudiobook(id: book.id)
+                }
+                bookToDelete = nil
+            }
+        } message: {
+            if let title = bookToDelete?.title {
+                Text("Are you sure you want to delete '\(title)' from your library? This action cannot be undone.")
+            } else {
+                Text("Are you sure you want to delete this audiobook?")
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button("Generate All Chapters") {
+                        generateAllChapters()
+                    }
+                    Button("Edit Details") {
+                        bookToEdit = currentAudiobook
+                    }
+                    Button("Export Audiobook...") {
+                        exportAudiobook(currentAudiobook)
+                    }
+                    Divider()
+                    Button("Delete from Library", role: .destructive) {
+                        bookToDelete = currentAudiobook
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+            }
         }
     }
 
@@ -523,6 +569,24 @@ struct ActiveReaderView: View {
         }
 
         showGenerationProgressSheet = true
+    }
+
+    private func exportAudiobook(_ book: Audiobook) {
+        let panel = NSSavePanel()
+        panel.prompt = "Export"
+        panel.nameFieldStringValue = book.title
+        panel.allowedContentTypes = [.zip, .init("com.apple.m4b-audio") ?? .audio]
+        
+        if panel.runModal() == .OK, let url = panel.url {
+            let format: ExportFormat = url.pathExtension.lowercased() == "zip" ? .zip : .m4b
+            Task {
+                do {
+                    try await ExportService.shared.export(audiobook: book, to: url, format: format)
+                } catch {
+                    chapterErrorMessage = "Export failed: \(error.localizedDescription)"
+                }
+            }
+        }
     }
 
     private func resolveVoiceProfileURL(for audiobook: Audiobook) -> URL? {

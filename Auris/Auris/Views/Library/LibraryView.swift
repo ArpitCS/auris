@@ -1,13 +1,21 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct LibraryView: View {
     @StateObject var dataStore = DataStore.shared
+    @StateObject private var generationQueue = GenerationQueue.shared
 
     var onSelectNewProject: () -> Void
     var onSelectBook: (Audiobook) -> Void
 
     @State private var searchText = ""
     @State private var selectedSort = LibrarySortOption.recentlyAdded
+    
+    @State private var bookToEdit: Audiobook?
+    @State private var showGenerationProgressSheetFor: Audiobook?
+    @State private var bookToDelete: Audiobook?
+    @State private var errorMessage: String?
+
 
     private let columns = Array(
         repeating: GridItem(.flexible(), spacing: AurisSpacing.xl, alignment: .top),
@@ -28,6 +36,40 @@ struct LibraryView: View {
             }
         }
         .background(AurisColors.background)
+        .sheet(item: $bookToEdit) { book in
+            EditBookView(book: book, onCancel: {
+                bookToEdit = nil
+            }, onSaved: { _ in
+                bookToEdit = nil
+            })
+        }
+        .sheet(item: $showGenerationProgressSheetFor) { book in
+            GenerationProgressView(audiobookID: book.id) {
+                showGenerationProgressSheetFor = nil
+            }
+        }
+        .alert("Delete Audiobook?", isPresented: Binding(get: { bookToDelete != nil }, set: { if !$0 { bookToDelete = nil } })) {
+            Button("Cancel", role: .cancel) { bookToDelete = nil }
+            Button("Delete", role: .destructive) {
+                if let book = bookToDelete {
+                    dataStore.deleteAudiobook(id: book.id)
+                }
+                bookToDelete = nil
+            }
+        } message: {
+            if let title = bookToDelete?.title {
+                Text("Are you sure you want to delete '\(title)' from your library? This action cannot be undone.")
+            } else {
+                Text("Are you sure you want to delete this audiobook?")
+            }
+        }
+        .alert("Error", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+            Button("OK", role: .cancel) { errorMessage = nil }
+        } message: {
+            if let errorMessage {
+                Text(errorMessage)
+            }
+        }
     }
 
     private var headerSection: some View {
@@ -113,6 +155,24 @@ struct LibraryView: View {
                 BookCard(book: book) {
                     onSelectBook(book)
                 }
+                .contextMenu {
+                    Button("Open") {
+                        onSelectBook(book)
+                    }
+                    Button("Generate All Chapters") {
+                        generateAllChapters(for: book)
+                    }
+                    Button("Edit Details") {
+                        bookToEdit = book
+                    }
+                    Button("Export Audiobook...") {
+                        exportAudiobook(book)
+                    }
+                    Divider()
+                    Button("Delete from Library", role: .destructive) {
+                        bookToDelete = book
+                    }
+                }
             }
         }
     }
@@ -140,6 +200,47 @@ struct LibraryView: View {
         case .authorAscending:
             return filtered.sorted {
                 $0.author.localizedCaseInsensitiveCompare($1.author) == .orderedAscending
+            }
+        }
+    }
+
+    private func generateAllChapters(for book: Audiobook) {
+        guard let voiceURL = resolveVoiceProfileURL(for: book) else {
+            errorMessage = "No voice profile selected. Set one in Settings or assign a profile to this book."
+            return
+        }
+
+        let chaptersToGenerate = book.chapters.filter {
+            !($0.generationStatus == .completed && $0.audioFileURL != nil)
+        }
+
+        if !chaptersToGenerate.isEmpty {
+            generationQueue.enqueueChapters(chaptersToGenerate, of: book, voiceProfileURL: voiceURL)
+        }
+
+        showGenerationProgressSheetFor = book
+    }
+
+    private func resolveVoiceProfileURL(for audiobook: Audiobook) -> URL? {
+        let profileID = audiobook.voiceProfileID ?? dataStore.settings.defaultVoiceProfileID
+        guard let profileID else { return nil }
+        return dataStore.voiceProfiles.first(where: { $0.id == profileID })?.referenceAudioURL
+    }
+
+    private func exportAudiobook(_ book: Audiobook) {
+        let panel = NSSavePanel()
+        panel.prompt = "Export"
+        panel.nameFieldStringValue = book.title
+        panel.allowedContentTypes = [.zip, .init("com.apple.m4b-audio") ?? .audio]
+        
+        if panel.runModal() == .OK, let url = panel.url {
+            let format: ExportFormat = url.pathExtension.lowercased() == "zip" ? .zip : .m4b
+            Task {
+                do {
+                    try await ExportService.shared.export(audiobook: book, to: url, format: format)
+                } catch {
+                    errorMessage = "Export failed: \(error.localizedDescription)"
+                }
             }
         }
     }

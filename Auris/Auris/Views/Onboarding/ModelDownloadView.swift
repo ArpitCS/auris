@@ -69,10 +69,11 @@ struct ModelDownloadView: View {
             EmptyView()
 
         case .downloading:
-            HStack(spacing: AurisSpacing.sm) {
+            VStack(spacing: AurisSpacing.sm) {
                 ProgressView(value: progress, total: 1)
-                    .progressViewStyle(.circular)
-                    .controlSize(.regular)
+                    .progressViewStyle(.linear)
+                    .tint(AurisColors.accent)
+                    .frame(maxWidth: 300)
 
                 Text("Downloading... \(Int(progress * 100))%")
                     .font(AurisFonts.bodyBold)
