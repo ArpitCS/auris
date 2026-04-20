@@ -29,6 +29,7 @@ struct AppShell: View {
     @StateObject private var router = AppRouter()
     @StateObject private var dataStore = DataStore.shared
     @AppStorage("auris.darkModeEnabled") private var darkModeEnabled = false
+    @AppStorage("auris.hasSeenModelDownloadOnboarding") private var hasSeenModelDownloadOnboarding = false
     @State private var showSettingsSheet = false
     @State private var hasAppliedSavedWindowFrame = false
 
@@ -82,6 +83,20 @@ struct AppShell: View {
         .sheet(isPresented: $showSettingsSheet) {
             settingsSheet
         }
+        .overlay {
+            if showsModelOnboarding {
+                ModelDownloadView(
+                    onSkip: {
+                        hasSeenModelDownloadOnboarding = true
+                    },
+                    onCompleted: {
+                        hasSeenModelDownloadOnboarding = true
+                    }
+                )
+                .transition(.opacity)
+                .zIndex(10)
+            }
+        }
         .onAppear {
             applyAppearance()
         }
@@ -130,6 +145,10 @@ struct AppShell: View {
             showSettingsSheet = false
         })
         .frame(width: 1036, height: 634)
+    }
+
+    private var showsModelOnboarding: Bool {
+        !dataStore.settings.modelIsDownloaded && !hasSeenModelDownloadOnboarding
     }
 
     private func openSupport() {

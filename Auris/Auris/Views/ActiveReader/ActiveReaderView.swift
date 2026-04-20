@@ -13,6 +13,7 @@ struct ActiveReaderView: View {
     @State private var followMode = false
     @State private var shuffleEnabled = false
     @State private var chapterErrorMessage: String?
+    @State private var showGenerationProgressSheet = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -53,6 +54,14 @@ struct ActiveReaderView: View {
             activeChapterID = chapter.id
             selectedChapterID = chapter.id
         }
+        .sheet(isPresented: $showGenerationProgressSheet) {
+            GenerationProgressView(
+                audiobookID: currentAudiobook.id,
+                onClose: {
+                    showGenerationProgressSheet = false
+                }
+            )
+        }
     }
 
     private var currentAudiobook: Audiobook {
@@ -71,6 +80,21 @@ struct ActiveReaderView: View {
                 Text(authorMeta)
                     .font(AurisFonts.caption)
                     .foregroundStyle(AurisColors.textTertiary)
+
+                Button {
+                    generateAllChapters()
+                } label: {
+                    Text("Generate All Chapters")
+                        .font(AurisFonts.small)
+                        .foregroundStyle(AurisColors.accent)
+                        .padding(.horizontal, AurisSpacing.sm)
+                        .padding(.vertical, 6)
+                        .overlay {
+                            Capsule()
+                                .stroke(AurisColors.accent, lineWidth: 1)
+                        }
+                }
+                .buttonStyle(.plain)
             }
 
             VStack(spacing: 0) {
@@ -481,6 +505,24 @@ struct ActiveReaderView: View {
 
         chapterErrorMessage = nil
         generationQueue.enqueueChapters([chapter], of: currentAudiobook, voiceProfileURL: voiceURL)
+    }
+
+    private func generateAllChapters() {
+        guard let voiceURL = resolveVoiceProfileURL(for: currentAudiobook) else {
+            chapterErrorMessage = "No voice profile selected. Set one in Settings or assign a profile to this book."
+            return
+        }
+
+        chapterErrorMessage = nil
+        let chaptersToGenerate = currentAudiobook.chapters.filter {
+            !($0.generationStatus == .completed && $0.audioFileURL != nil)
+        }
+
+        if !chaptersToGenerate.isEmpty {
+            generationQueue.enqueueChapters(chaptersToGenerate, of: currentAudiobook, voiceProfileURL: voiceURL)
+        }
+
+        showGenerationProgressSheet = true
     }
 
     private func resolveVoiceProfileURL(for audiobook: Audiobook) -> URL? {
