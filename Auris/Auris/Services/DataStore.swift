@@ -3,6 +3,8 @@ import Foundation
 
 @MainActor
 final class DataStore: ObservableObject {
+    static let shared = DataStore()
+
     @Published private(set) var audiobooks: [Audiobook] = []
     @Published private(set) var voiceProfiles: [VoiceProfile] = []
     @Published private(set) var settings = AppSettings(
@@ -15,7 +17,7 @@ final class DataStore: ObservableObject {
     private let writeQueue = DispatchQueue(label: "com.auris.datastore.write", qos: .utility)
     private let fileManager = FileManager.default
 
-    init() {
+    private init() {
         ensureDirectoriesExist()
         loadLibrary()
     }
