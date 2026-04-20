@@ -85,14 +85,18 @@ struct AppShell: View {
     private var detailView: some View {
         switch router.selectedRoute {
         case .library:
-            RoutePlaceholderView(title: "Library", subtitle: "Your volumes and collections.")
-        case .newProject:
-            RoutePlaceholderView(title: "New Project", subtitle: "Import text and begin a new audiobook.")
-        case .activeReader(let audiobookID):
-            RoutePlaceholderView(
-                title: "Active Reader",
-                subtitle: "Currently reading audiobook: \(audiobookID.uuidString)"
+            LibraryView(
+                onSelectNewProject: {
+                    router.selectedRoute = .newProject
+                },
+                onSelectBook: { book in
+                    router.openActiveReader(audiobookID: book.id)
+                }
             )
+        case .newProject:
+            NewProjectView()
+        case .activeReader(let audiobookID):
+            ActiveReaderView(audiobookID: audiobookID)
         case .voiceLab:
             RoutePlaceholderView(title: "Voice Lab", subtitle: "Manage and refine voice profiles.")
         case .settings:
@@ -150,6 +154,26 @@ struct AppShell: View {
         windowHeight = frame.height
         windowOriginX = frame.origin.x
         windowOriginY = frame.origin.y
+    }
+}
+
+private struct NewProjectView: View {
+    var body: some View {
+        RoutePlaceholderView(
+            title: "New Project",
+            subtitle: "Import text and begin a new audiobook."
+        )
+    }
+}
+
+private struct ActiveReaderView: View {
+    let audiobookID: UUID
+
+    var body: some View {
+        RoutePlaceholderView(
+            title: "Active Reader",
+            subtitle: "Currently reading audiobook: \(audiobookID.uuidString)"
+        )
     }
 }
 

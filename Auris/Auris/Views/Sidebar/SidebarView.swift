@@ -11,7 +11,7 @@ struct SidebarView: View {
             VStack(alignment: .leading, spacing: AurisSpacing.lg) {
                 VStack(alignment: .leading, spacing: AurisSpacing.xs) {
                     Text("Auris")
-                        .font(AurisFonts.brandTitle)
+                        .font(AurisFonts.sidebarBrandTitle)
                         .foregroundStyle(AurisColors.accent)
 
                     Text("The Scholarly Atelier")

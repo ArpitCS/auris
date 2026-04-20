@@ -120,6 +120,12 @@ enum AurisFonts {
         size: 20,
         fallback: .system(size: 20, weight: .regular, design: .serif).italic()
     )
+    
+    static let sidebarBrandTitle = resolve(
+        candidates: ["LiberationSerif-Italic", "Liberation Serif Italic", "Times New Roman Italic"],
+        size: 40,
+        fallback: .system(size: 20, weight: .regular, design: .serif).italic()
+    )
 
     static let body = resolve(
         candidates: ["Manrope-Regular", "Manrope"],
