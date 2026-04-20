@@ -1,0 +1,586 @@
+import SwiftUI
+
+struct ActiveReaderView: View {
+    let audiobook: Audiobook
+
+    @StateObject private var dataStore = DataStore.shared
+    @StateObject private var generationQueue = GenerationQueue.shared
+    @StateObject private var audioPlayer = AudioPlayerService()
+
+    @State private var selectedChapterID: UUID?
+    @State private var activeChapterID: UUID?
+    @State private var prefersLargeText = false
+    @State private var followMode = false
+    @State private var shuffleEnabled = false
+    @State private var chapterErrorMessage: String?
+
+    var body: some View {
+        GeometryReader { proxy in
+            let metrics = layoutMetrics(for: proxy.size.width)
+
+            ZStack(alignment: .bottom) {
+                HStack(spacing: metrics.columnSpacing) {
+                    leftPanel
+                        .frame(width: metrics.leftPanelWidth)
+
+                    rightPanel(metrics: metrics)
+                        .frame(maxWidth: .infinity)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.horizontal, metrics.horizontalPadding)
+                .padding(.top, metrics.topPadding)
+                .padding(.bottom, metrics.playbackReservedHeight)
+
+                playbackBar(width: metrics.playbackBarWidth)
+                    .padding(.bottom, metrics.playbackBottomPadding)
+            }
+        }
+        .background(AurisColors.background)
+        .onAppear {
+            if selectedChapterID == nil {
+                selectedChapterID = currentAudiobook.chapters.first?.id
+            }
+            configurePlaybackQueue(currentURL: currentPlayingURL)
+        }
+        .onChange(of: currentAudiobook.chapters) { _, _ in
+            configurePlaybackQueue(currentURL: currentPlayingURL)
+        }
+        .onChange(of: audioPlayer.currentURL) { _, newValue in
+            guard let newValue,
+                let chapter = currentAudiobook.chapters.first(where: { $0.audioFileURL == newValue })
+            else { return }
+
+            activeChapterID = chapter.id
+            selectedChapterID = chapter.id
+        }
+    }
+
+    private var currentAudiobook: Audiobook {
+        dataStore.audiobooks.first(where: { $0.id == audiobook.id }) ?? audiobook
+    }
+
+    private var leftPanel: some View {
+        VStack(alignment: .leading, spacing: AurisSpacing.md) {
+            VStack(alignment: .leading, spacing: AurisSpacing.xs) {
+                Text(currentAudiobook.title)
+                    .font(AurisFonts.headingSerif)
+                    .tracking(AurisFonts.headingSerifTracking)
+                    .foregroundStyle(AurisColors.textPrimary)
+                    .lineLimit(2)
+
+                Text(authorMeta)
+                    .font(AurisFonts.caption)
+                    .foregroundStyle(AurisColors.textTertiary)
+            }
+
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: AurisSpacing.sm) {
+                        ForEach(currentAudiobook.chapters) { chapter in
+                            chapterRow(chapter)
+                                .id(chapter.id)
+                        }
+                    }
+                    .padding(.vertical, AurisSpacing.md)
+                    .padding(.horizontal, AurisSpacing.sm)
+                }
+            }
+            .background(AurisColors.surface.opacity(0.7))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(AurisColors.border)
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private func chapterRow(_ chapter: Chapter) -> some View {
+        let isPlayingChapter = chapter.id == activeChapterID
+        let completed = chapter.generationStatus == .completed && chapter.audioFileURL != nil
+        let isUnvoiced = !completed
+        let queueJob = generationQueue.queue.first(where: { $0.chapterID == chapter.id })
+        let queuedProgress = queueJob?.progress ?? 0
+        let isGenerating = queueJob?.status == .generating
+
+        return Button {
+            selectedChapterID = chapter.id
+            if completed, let audioURL = chapter.audioFileURL {
+                activeChapterID = chapter.id
+                configurePlaybackQueue(currentURL: audioURL)
+                audioPlayer.play(url: audioURL)
+            }
+        } label: {
+            HStack(alignment: .top, spacing: AurisSpacing.sm) {
+                if isPlayingChapter {
+                    Rectangle()
+                        .fill(AurisColors.accent)
+                        .frame(width: 4)
+                        .clipShape(RoundedRectangle(cornerRadius: 2))
+                } else {
+                    Color.clear
+                        .frame(width: 4)
+                }
+
+                VStack(alignment: .leading, spacing: AurisSpacing.xs) {
+                    Text(chapterDisplayTitle(chapter))
+                        .font(AurisFonts.headingSerif)
+                        .tracking(AurisFonts.headingSerifTracking)
+                        .foregroundStyle(AurisColors.textPrimary)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(3)
+
+                    if isPlayingChapter {
+                        playbackProgressRow
+
+                        HStack {
+                            Text(formatMMSS(audioPlayer.currentTime))
+                            Spacer()
+                            Text("\(Int(chapterProgress * 100))%")
+                        }
+                        .font(AurisFonts.small)
+                        .foregroundStyle(AurisColors.textSecondary)
+
+                        HStack {
+                            Text("\(formatMMSS(audioPlayer.currentTime)) / \(formatMMSS(audioPlayer.duration))")
+                                .font(AurisFonts.small)
+                                .foregroundStyle(AurisColors.textSecondary)
+
+                            Spacer()
+
+                            Image(systemName: "speaker.wave.2.fill")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(AurisColors.accent)
+                                .symbolEffect(.pulse.byLayer, options: .repeating, value: audioPlayer.isPlaying)
+                        }
+                    } else if completed {
+                        HStack {
+                            Text("Completed • \(formatMMSS(chapter.durationSeconds ?? 0))")
+                                .font(AurisFonts.small)
+                                .foregroundStyle(AurisColors.textSecondary)
+
+                            Spacer()
+
+                            Image(systemName: "checkmark.circle")
+                                .font(.system(size: 12, weight: .regular))
+                                .foregroundStyle(AurisColors.textSecondary)
+                        }
+                    } else if isGenerating {
+                        GeometryReader { proxy in
+                            ZStack(alignment: .leading) {
+                                RoundedRectangle(cornerRadius: 2)
+                                    .fill(AurisColors.borderStrong)
+                                RoundedRectangle(cornerRadius: 2)
+                                    .fill(AurisColors.accent)
+                                    .frame(width: proxy.size.width * queuedProgress)
+                            }
+                        }
+                        .frame(height: 4)
+
+                        Text("Generating • \(Int(queuedProgress * 100))%")
+                            .font(AurisFonts.small)
+                            .foregroundStyle(AurisColors.textSecondary)
+                    } else if isUnvoiced {
+                        HStack {
+                            Label("Text only", systemImage: "doc.text")
+                                .font(AurisFonts.small)
+                                .foregroundStyle(AurisColors.textSecondary)
+
+                            Spacer()
+
+                            Button("Generate Voice") {
+                                enqueueChapter(chapter)
+                            }
+                            .buttonStyle(.plain)
+                            .font(AurisFonts.small)
+                            .foregroundStyle(AurisColors.accent)
+                            .padding(.horizontal, AurisSpacing.sm)
+                            .padding(.vertical, 6)
+                            .overlay {
+                                Capsule()
+                                    .stroke(AurisColors.accent, lineWidth: 1)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.vertical, AurisSpacing.sm)
+            .padding(.trailing, AurisSpacing.sm)
+            .padding(.leading, AurisSpacing.xs)
+            .background(
+                RoundedRectangle(cornerRadius: AurisRadius.button)
+                    .fill(isPlayingChapter ? AurisColors.surfaceElevated : Color.clear)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var playbackProgressRow: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(AurisColors.borderStrong)
+                    .frame(height: 4)
+
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(AurisColors.accent)
+                    .frame(width: proxy.size.width * chapterProgress, height: 4)
+            }
+        }
+        .frame(height: 4)
+    }
+
+    private func rightPanel(metrics: LayoutMetrics) -> some View {
+        ZStack(alignment: .topTrailing) {
+            RoundedRectangle(cornerRadius: 10)
+                .fill(AurisColors.surface.opacity(0.78))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(AurisColors.border)
+                }
+
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: AurisSpacing.lg) {
+                        if let chapter = selectedChapter {
+                            Text("CHAPTER \(chapter.index + 1)")
+                                .font(AurisFonts.caption)
+                                .tracking(2.5)
+                                .foregroundStyle(AurisColors.accent)
+                                .textCase(.uppercase)
+                                .id(chapter.id)
+
+                            Text(chapterDisplayTitle(chapter))
+                                .font(readerHeadingFont(metrics: metrics))
+                                .foregroundStyle(AurisColors.textPrimary)
+
+                            Text(chapter.rawText)
+                                .font(readerBodyFont(metrics: metrics))
+                                .lineSpacing(readerLineSpacing(metrics: metrics))
+                                .foregroundStyle(AurisColors.textPrimary)
+                                .textSelection(.enabled)
+                        } else {
+                            Text("No chapter selected")
+                                .font(AurisFonts.headingSerif)
+                                .foregroundStyle(AurisColors.textSecondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, metrics.readerHorizontalInset)
+                    .padding(.top, metrics.readerTopInset)
+                    .padding(.bottom, 180)
+                }
+                .onChange(of: activeChapterID) { _, newValue in
+                    guard let newValue else { return }
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        reader.scrollTo(newValue, anchor: .top)
+                    }
+                }
+            }
+
+            HStack(spacing: AurisSpacing.sm) {
+                Button {
+                    prefersLargeText.toggle()
+                } label: {
+                    Image(systemName: prefersLargeText ? "textformat.size.larger" : "textformat")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 34, height: 34)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(AurisColors.textSecondary)
+                .background(AurisColors.surface)
+                .clipShape(RoundedRectangle(cornerRadius: AurisRadius.button))
+
+                Button {
+                    followMode.toggle()
+                } label: {
+                    Image(systemName: followMode ? "bookmark.fill" : "bookmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 34, height: 34)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(AurisColors.textSecondary)
+                .background(AurisColors.surface)
+                .clipShape(RoundedRectangle(cornerRadius: AurisRadius.button))
+            }
+            .padding(AurisSpacing.md)
+        }
+    }
+
+    private func playbackBar(width: CGFloat) -> some View {
+        VStack(spacing: AurisSpacing.md) {
+            ZStack {
+                HStack(spacing: 6) {
+                    ForEach(0..<32, id: \.self) { index in
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(AurisColors.border.opacity(0.55))
+                            .frame(width: 8, height: CGFloat(12 + (index % 7) * 3))
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .opacity(0.35)
+
+                VStack(spacing: AurisSpacing.xs) {
+                    Slider(
+                        value: Binding(
+                            get: { audioPlayer.currentTime },
+                            set: { audioPlayer.seek(to: $0) }
+                        ),
+                        in: 0...max(audioPlayer.duration, 0.01)
+                    )
+                    .tint(AurisColors.accent)
+
+                    HStack {
+                        Text(formatMMSS(audioPlayer.currentTime))
+                        Spacer()
+                        Text("-\(formatMMSS(max(audioPlayer.duration - audioPlayer.currentTime, 0)))")
+                    }
+                    .font(AurisFonts.small)
+                    .foregroundStyle(AurisColors.textSecondary)
+                }
+                .padding(.horizontal, AurisSpacing.lg)
+            }
+
+            HStack(spacing: AurisSpacing.md) {
+                controlButton(symbol: shuffleEnabled ? "shuffle.circle.fill" : "shuffle") {
+                    shuffleEnabled.toggle()
+                }
+
+                controlButton(symbol: "backward.end.fill") {
+                    jumpChapter(step: -1)
+                }
+
+                Button {
+                    audioPlayer.togglePlayPause()
+                } label: {
+                    Image(systemName: audioPlayer.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(AurisColors.surface)
+                        .frame(width: 56, height: 56)
+                        .background(AurisColors.accent)
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+
+                controlButton(symbol: "forward.end.fill") {
+                    jumpChapter(step: 1)
+                }
+
+                Button {
+                    audioPlayer.cyclePlaybackRate()
+                } label: {
+                    Text("\(String(format: "%.2gx", audioPlayer.playbackRate))")
+                        .font(AurisFonts.caption)
+                        .foregroundStyle(AurisColors.textPrimary)
+                        .frame(width: 54, height: 34)
+                        .background(AurisColors.surface)
+                        .clipShape(RoundedRectangle(cornerRadius: AurisRadius.button))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: AurisRadius.button)
+                                .stroke(AurisColors.border)
+                        }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(width: width, height: 126)
+        .padding(.horizontal, AurisSpacing.md)
+        .padding(.vertical, AurisSpacing.sm)
+        .background(.ultraThinMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(AurisColors.border)
+        }
+        .aurisShadow(AurisShadows.floatingShadow)
+        .overlay(alignment: .topLeading) {
+            if let chapterErrorMessage {
+                Text(chapterErrorMessage)
+                    .font(AurisFonts.small)
+                    .foregroundStyle(AurisColors.destructive)
+                    .padding(.top, -24)
+            }
+        }
+    }
+
+    private func controlButton(symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(AurisColors.textPrimary)
+                .frame(width: 34, height: 34)
+                .background(AurisColors.surface)
+                .clipShape(Circle())
+                .overlay {
+                    Circle().stroke(AurisColors.border)
+                }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var selectedChapter: Chapter? {
+        if let selectedChapterID,
+            let chapter = currentAudiobook.chapters.first(where: { $0.id == selectedChapterID })
+        {
+            return chapter
+        }
+        return currentAudiobook.chapters.first
+    }
+
+    private var playableChapterURLs: [URL] {
+        currentAudiobook.chapters
+            .compactMap { chapter in
+                guard chapter.generationStatus == .completed else { return nil }
+                return chapter.audioFileURL
+            }
+    }
+
+    private var currentPlayingURL: URL? {
+        if let activeChapterID,
+            let active = currentAudiobook.chapters.first(where: { $0.id == activeChapterID })
+        {
+            return active.audioFileURL
+        }
+        return nil
+    }
+
+    private var chapterProgress: CGFloat {
+        guard audioPlayer.duration > 0 else { return 0 }
+        return CGFloat(min(max(audioPlayer.currentTime / audioPlayer.duration, 0), 1))
+    }
+
+    private func readerBodyFont(metrics: LayoutMetrics) -> Font {
+        let size: CGFloat = prefersLargeText ? metrics.readerBodyLargeSize : metrics.readerBodySize
+        return AurisFonts.serif(size: size)
+    }
+
+    private func readerHeadingFont(metrics: LayoutMetrics) -> Font {
+        AurisFonts.serif(size: metrics.readerHeadingSize)
+    }
+
+    private func readerLineSpacing(metrics: LayoutMetrics) -> CGFloat {
+        prefersLargeText ? metrics.readerBodyLargeLineSpacing : metrics.readerBodyLineSpacing
+    }
+
+    private var authorMeta: String {
+        let year = Calendar.current.component(.year, from: currentAudiobook.createdAt)
+        return "\(currentAudiobook.author) • \(year)"
+    }
+
+    private func chapterDisplayTitle(_ chapter: Chapter) -> String {
+        chapter.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "Chapter \(chapter.index + 1)"
+            : chapter.title
+    }
+
+    private func enqueueChapter(_ chapter: Chapter) {
+        guard let voiceURL = resolveVoiceProfileURL(for: currentAudiobook) else {
+            chapterErrorMessage = "No voice profile selected. Set one in Settings or assign a profile to this book."
+            return
+        }
+
+        chapterErrorMessage = nil
+        generationQueue.enqueueChapters([chapter], of: currentAudiobook, voiceProfileURL: voiceURL)
+    }
+
+    private func resolveVoiceProfileURL(for audiobook: Audiobook) -> URL? {
+        let profileID = audiobook.voiceProfileID ?? dataStore.settings.defaultVoiceProfileID
+        guard let profileID else { return nil }
+        return dataStore.voiceProfiles.first(where: { $0.id == profileID })?.referenceAudioURL
+    }
+
+    private func configurePlaybackQueue(currentURL: URL?) {
+        let urls = playableChapterURLs
+        audioPlayer.setQueue(urls: urls, currentURL: currentURL)
+    }
+
+    private func jumpChapter(step: Int) {
+        guard let currentURL = audioPlayer.playerURL,
+            let currentIndex = playableChapterURLs.firstIndex(of: currentURL)
+        else {
+            if let firstURL = playableChapterURLs.first {
+                if let chapter = currentAudiobook.chapters.first(where: { $0.audioFileURL == firstURL }) {
+                    selectedChapterID = chapter.id
+                    activeChapterID = chapter.id
+                }
+                audioPlayer.setQueue(urls: playableChapterURLs, currentURL: firstURL)
+                audioPlayer.play(url: firstURL)
+            }
+            return
+        }
+
+        let nextIndex = min(max(currentIndex + step, 0), playableChapterURLs.count - 1)
+        guard playableChapterURLs.indices.contains(nextIndex) else { return }
+
+        let nextURL = playableChapterURLs[nextIndex]
+        if let chapter = currentAudiobook.chapters.first(where: { $0.audioFileURL == nextURL }) {
+            selectedChapterID = chapter.id
+            activeChapterID = chapter.id
+        }
+        audioPlayer.setQueue(urls: playableChapterURLs, currentURL: nextURL)
+        audioPlayer.play(url: nextURL)
+    }
+    private func wordCount(_ text: String) -> Int {
+        text.split { $0.isWhitespace || $0.isNewline }.count
+    }
+
+    private func formatMMSS(_ value: Double) -> String {
+        let total = max(Int(value.rounded()), 0)
+        let minutes = total / 60
+        let seconds = total % 60
+        return String(format: "%02d:%02d", minutes, seconds)
+    }
+
+    private func layoutMetrics(for width: CGFloat) -> LayoutMetrics {
+        let compact = width < 920
+        let horizontalPadding: CGFloat = compact ? 16 : 32
+        let topPadding: CGFloat = compact ? 16 : 32
+        let columnSpacing: CGFloat = compact ? 16 : 32
+
+        let maxLeft: CGFloat = compact ? 250 : 320
+        let minLeft: CGFloat = compact ? 205 : 260
+        var leftPanelWidth = min(maxLeft, max(minLeft, width * 0.30))
+
+        let minimumRight: CGFloat = compact ? 420 : 560
+        let occupied = horizontalPadding * 2 + columnSpacing + leftPanelWidth + minimumRight
+        if occupied > width {
+            leftPanelWidth = max(minLeft, width - (horizontalPadding * 2 + columnSpacing + minimumRight))
+        }
+
+        let playbackBarWidth = min(566, max(420, width - (horizontalPadding * 2 + 24)))
+
+        return LayoutMetrics(
+            horizontalPadding: horizontalPadding,
+            topPadding: topPadding,
+            columnSpacing: columnSpacing,
+            leftPanelWidth: leftPanelWidth,
+            playbackReservedHeight: 156,
+            playbackBottomPadding: 24,
+            playbackBarWidth: playbackBarWidth,
+            readerHorizontalInset: compact ? 40 : 68,
+            readerTopInset: compact ? 52 : 72,
+            readerHeadingSize: compact ? 38 : 48,
+            readerBodySize: compact ? 17 : 18,
+            readerBodyLargeSize: compact ? 20 : 21,
+            readerBodyLineSpacing: compact ? 16 : 18,
+            readerBodyLargeLineSpacing: compact ? 22 : 24
+        )
+    }
+}
+
+private struct LayoutMetrics {
+    let horizontalPadding: CGFloat
+    let topPadding: CGFloat
+    let columnSpacing: CGFloat
+    let leftPanelWidth: CGFloat
+    let playbackReservedHeight: CGFloat
+    let playbackBottomPadding: CGFloat
+    let playbackBarWidth: CGFloat
+    let readerHorizontalInset: CGFloat
+    let readerTopInset: CGFloat
+    let readerHeadingSize: CGFloat
+    let readerBodySize: CGFloat
+    let readerBodyLargeSize: CGFloat
+    let readerBodyLineSpacing: CGFloat
+    let readerBodyLargeLineSpacing: CGFloat
+}

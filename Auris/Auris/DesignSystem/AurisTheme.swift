@@ -124,7 +124,7 @@ enum AurisFonts {
     static let sidebarBrandTitle = resolve(
         candidates: ["LiberationSerif-Italic", "Liberation Serif Italic", "Times New Roman Italic"],
         size: 40,
-        fallback: .system(size: 20, weight: .regular, design: .serif).italic()
+        fallback: .system(size: 40, weight: .regular, design: .serif).italic()
     )
 
     static let body = resolve(
@@ -155,6 +155,22 @@ enum AurisFonts {
     static let displayTitleTracking: CGFloat = -0.9
     static let headingSerifTracking: CGFloat = -0.45
     static let headingSerifItalicTracking: CGFloat = -0.45
+
+    static func serif(size: CGFloat, italic: Bool = false) -> Font {
+        if italic {
+            return resolve(
+                candidates: ["Newsreader-Italic", "Newsreader Italic", "Newsreader"],
+                size: size,
+                fallback: .system(size: size, weight: .regular, design: .serif).italic()
+            )
+        }
+
+        return resolve(
+            candidates: ["Newsreader-Regular", "Newsreader Roman", "Newsreader"],
+            size: size,
+            fallback: .system(size: size, weight: .regular, design: .serif)
+        )
+    }
 
     private static func resolve(candidates: [String], size: CGFloat, fallback: Font) -> Font {
         #if os(macOS)

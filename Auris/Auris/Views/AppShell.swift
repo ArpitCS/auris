@@ -24,7 +24,12 @@ enum AppRoute: Hashable {
 }
 
 struct AppShell: View {
+    private let minimumWindowWidth: CGFloat = 1120
+    private let minimumWindowHeight: CGFloat = 700
+
     @StateObject private var router = AppRouter()
+    @StateObject private var dataStore = DataStore.shared
+    @AppStorage("auris.darkModeEnabled") private var darkModeEnabled = false
     @State private var showSettingsSheet = false
     @State private var hasAppliedSavedWindowFrame = false
 
@@ -50,7 +55,17 @@ struct AppShell: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(AurisColors.background)
         }
-        .frame(minWidth: 1024, minHeight: 700)
+        .frame(minWidth: minimumWindowWidth, minHeight: minimumWindowHeight)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button {
+                    darkModeEnabled.toggle()
+                } label: {
+                    Image(systemName: darkModeEnabled ? "sun.max.fill" : "moon.fill")
+                }
+                .help("Toggle dark mode")
+            }
+        }
         .background(
             WindowFramePersistenceView(
                 onWindowReady: applySavedWindowFrameIfNeeded,
@@ -79,6 +94,12 @@ struct AppShell: View {
                 showSettingsSheet = true
             }
         }
+        .onAppear {
+            applyAppearance()
+        }
+        .onChange(of: darkModeEnabled) { _, _ in
+            applyAppearance()
+        }
     }
 
     @ViewBuilder
@@ -103,7 +124,14 @@ struct AppShell: View {
                 }
             )
         case .activeReader(let audiobookID):
-            ActiveReaderView(audiobookID: audiobookID)
+            if let book = dataStore.audiobooks.first(where: { $0.id == audiobookID }) {
+                ActiveReaderView(audiobook: book)
+            } else {
+                RoutePlaceholderView(
+                    title: "Active Reader",
+                    subtitle: "This audiobook is no longer in your library."
+                )
+            }
         case .voiceLab:
             RoutePlaceholderView(title: "Voice Lab", subtitle: "Manage and refine voice profiles.")
         case .settings:
@@ -148,8 +176,8 @@ struct AppShell: View {
         hasAppliedSavedWindowFrame = true
 
         let size = NSSize(
-            width: max(windowWidth, 1024),
-            height: max(windowHeight, 700)
+            width: max(windowWidth, minimumWindowWidth),
+            height: max(windowHeight, minimumWindowHeight)
         )
         let origin = NSPoint(x: windowOriginX, y: windowOriginY)
         let frame = NSRect(origin: origin, size: size)
@@ -162,16 +190,9 @@ struct AppShell: View {
         windowOriginX = frame.origin.x
         windowOriginY = frame.origin.y
     }
-}
 
-private struct ActiveReaderView: View {
-    let audiobookID: UUID
-
-    var body: some View {
-        RoutePlaceholderView(
-            title: "Active Reader",
-            subtitle: "Currently reading audiobook: \(audiobookID.uuidString)"
-        )
+    private func applyAppearance() {
+        NSApp.appearance = darkModeEnabled ? NSAppearance(named: .darkAqua) : NSAppearance(named: .aqua)
     }
 }
 

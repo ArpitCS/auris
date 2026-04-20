@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 struct LibraryView: View {
@@ -9,7 +8,6 @@ struct LibraryView: View {
 
     @State private var searchText = ""
     @State private var selectedSort = LibrarySortOption.recentlyAdded
-    @AppStorage("auris.darkModeEnabled") private var darkModeEnabled = false
 
     private let columns = Array(
         repeating: GridItem(.flexible(), spacing: AurisSpacing.xl, alignment: .top),
@@ -18,8 +16,6 @@ struct LibraryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            topBar
-
             ScrollView {
                 VStack(alignment: .leading, spacing: AurisSpacing.lg) {
                     headerSection
@@ -27,42 +23,11 @@ struct LibraryView: View {
                     gridSection
                 }
                 .padding(.horizontal, AurisSpacing.xl)
-                .padding(.vertical, AurisSpacing.lg)
+                .padding(.top, AurisSpacing.xl)
+                .padding(.bottom, AurisSpacing.lg)
             }
         }
         .background(AurisColors.background)
-        .ignoresSafeArea(.container, edges: .top)
-        .onAppear {
-            applyAppearance()
-        }
-        .onChange(of: darkModeEnabled) { _, _ in
-            applyAppearance()
-        }
-    }
-
-    private var topBar: some View {
-        HStack {
-            Spacer()
-
-            Button(action: { darkModeEnabled.toggle() }) {
-                Image(systemName: darkModeEnabled ? "moon.fill" : "sun.max.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(AurisColors.textSecondary)
-                    .frame(width: 34, height: 34)
-                    .background(AurisColors.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: AurisRadius.button))
-            }
-            .buttonStyle(.plain)
-            .help("Toggle dark mode")
-        }
-        .padding(.horizontal, AurisSpacing.xl)
-        .frame(height: 64)
-        .background(.ultraThinMaterial)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(AurisColors.border)
-                .frame(height: 1)
-        }
     }
 
     private var headerSection: some View {
@@ -177,10 +142,6 @@ struct LibraryView: View {
                 $0.author.localizedCaseInsensitiveCompare($1.author) == .orderedAscending
             }
         }
-    }
-
-    private func applyAppearance() {
-        NSApp.appearance = darkModeEnabled ? NSAppearance(named: .darkAqua) : NSAppearance(named: .aqua)
     }
 }
 

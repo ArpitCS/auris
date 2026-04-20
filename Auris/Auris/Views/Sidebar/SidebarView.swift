@@ -121,7 +121,7 @@ private struct SidebarLinkRow: View {
         Button(action: action) {
             HStack(spacing: AurisSpacing.sm) {
                 Image(systemName: systemImage)
-                    .font(.system(size: 15, weight: isActive ? .semibold : .regular))
+                    .font(.system(size: 16, weight: .regular))
                     .foregroundStyle(isActive ? AurisColors.accent : AurisColors.textSecondary)
                     .frame(width: 18)
 
@@ -135,12 +135,9 @@ private struct SidebarLinkRow: View {
             .padding(.vertical, AurisSpacing.sm)
             .frame(maxWidth: .infinity)
             .background(
-                ZStack(alignment: .leading) {
+                ZStack {
                     if isActive {
                         AurisColors.sidebarActiveBackground
-                        Rectangle()
-                            .fill(AurisColors.accent)
-                            .frame(width: 4)
                     }
                 }
             )
