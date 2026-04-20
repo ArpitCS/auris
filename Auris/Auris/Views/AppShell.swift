@@ -133,7 +133,7 @@ struct AppShell: View {
                 )
             }
         case .voiceLab:
-            RoutePlaceholderView(title: "Voice Lab", subtitle: "Manage and refine voice profiles.")
+            VoiceLabView()
         case .settings:
             RoutePlaceholderView(title: "Settings", subtitle: "Adjust app preferences.")
         }
