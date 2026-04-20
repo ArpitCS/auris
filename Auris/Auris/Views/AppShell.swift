@@ -94,7 +94,14 @@ struct AppShell: View {
                 }
             )
         case .newProject:
-            NewProjectView()
+            NewProjectView(
+                onCancel: {
+                    router.selectedRoute = .library
+                },
+                onCreated: { book in
+                    router.openActiveReader(audiobookID: book.id)
+                }
+            )
         case .activeReader(let audiobookID):
             ActiveReaderView(audiobookID: audiobookID)
         case .voiceLab:
@@ -154,15 +161,6 @@ struct AppShell: View {
         windowHeight = frame.height
         windowOriginX = frame.origin.x
         windowOriginY = frame.origin.y
-    }
-}
-
-private struct NewProjectView: View {
-    var body: some View {
-        RoutePlaceholderView(
-            title: "New Project",
-            subtitle: "Import text and begin a new audiobook."
-        )
     }
 }
 
