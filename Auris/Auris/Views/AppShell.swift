@@ -20,7 +20,6 @@ enum AppRoute: Hashable {
     case newProject
     case activeReader(audiobookID: UUID)
     case voiceLab
-    case settings
 }
 
 struct AppShell: View {
@@ -43,7 +42,6 @@ struct AppShell: View {
             SidebarView(
                 router: router,
                 onSettingsTap: {
-                    router.selectedRoute = .settings
                     showSettingsSheet = true
                 },
                 onSupportTap: openSupport
@@ -74,7 +72,6 @@ struct AppShell: View {
         )
         .overlay(alignment: .topLeading) {
             Button("Open Settings") {
-                router.selectedRoute = .settings
                 showSettingsSheet = true
             }
             .keyboardShortcut(",", modifiers: .command)
@@ -82,17 +79,8 @@ struct AppShell: View {
             .frame(width: 1, height: 1)
             .accessibilityHidden(true)
         }
-        .sheet(isPresented: $showSettingsSheet, onDismiss: {
-            if case .settings = router.selectedRoute {
-                router.selectedRoute = .library
-            }
-        }) {
+        .sheet(isPresented: $showSettingsSheet) {
             settingsSheet
-        }
-        .onChange(of: router.selectedRoute) { _, newRoute in
-            if case .settings = newRoute {
-                showSettingsSheet = true
-            }
         }
         .onAppear {
             applyAppearance()
@@ -134,34 +122,14 @@ struct AppShell: View {
             }
         case .voiceLab:
             VoiceLabView()
-        case .settings:
-            RoutePlaceholderView(title: "Settings", subtitle: "Adjust app preferences.")
         }
     }
 
     private var settingsSheet: some View {
-        VStack(alignment: .leading, spacing: AurisSpacing.lg) {
-            Text("Settings")
-                .font(AurisFonts.displayTitle)
-                .tracking(AurisFonts.displayTitleTracking)
-                .foregroundStyle(AurisColors.textPrimary)
-
-            Text("Preferences will appear here.")
-                .font(AurisFonts.body)
-                .foregroundStyle(AurisColors.textSecondary)
-
-            HStack {
-                Spacer()
-                Button("Done") {
-                    showSettingsSheet = false
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(AurisColors.accent)
-            }
-        }
-        .padding(AurisSpacing.xl)
-        .frame(minWidth: 520, minHeight: 360)
-        .background(AurisColors.background)
+        SettingsView(onDone: {
+            showSettingsSheet = false
+        })
+        .frame(width: 1036, height: 634)
     }
 
     private func openSupport() {

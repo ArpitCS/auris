@@ -11,7 +11,9 @@ final class DataStore: ObservableObject {
         defaultVoiceProfileID: nil,
         defaultBindingColor: "#8B4513",
         modelIsDownloaded: false,
-        modelVersion: nil
+        modelVersion: nil,
+        readingFontSizePreference: .medium,
+        openAtLoginEnabled: false
     )
 
     private let writeQueue = DispatchQueue(label: "com.auris.datastore.write", qos: .utility)
@@ -73,7 +75,9 @@ final class DataStore: ObservableObject {
                 defaultVoiceProfileID: nil,
                 defaultBindingColor: settings.defaultBindingColor,
                 modelIsDownloaded: settings.modelIsDownloaded,
-                modelVersion: settings.modelVersion
+                modelVersion: settings.modelVersion,
+                readingFontSizePreference: settings.readingFontSizePreference,
+                openAtLoginEnabled: settings.openAtLoginEnabled
             )
         }
 

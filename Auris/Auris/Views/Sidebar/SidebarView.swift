@@ -35,7 +35,7 @@ struct SidebarView: View {
                 SidebarLinkRow(
                     title: "Settings",
                     systemImage: "gear",
-                    isActive: isSettingsActive,
+                    isActive: false,
                     action: onSettingsTap
                 )
 
@@ -102,11 +102,6 @@ struct SidebarView: View {
 
     private var isVoiceLabActive: Bool {
         if case .voiceLab = router.selectedRoute { return true }
-        return false
-    }
-
-    private var isSettingsActive: Bool {
-        if case .settings = router.selectedRoute { return true }
         return false
     }
 }

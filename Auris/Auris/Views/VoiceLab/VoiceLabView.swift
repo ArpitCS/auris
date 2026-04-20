@@ -741,7 +741,9 @@ struct VoiceLabView: View {
             defaultVoiceProfileID: profileID,
             defaultBindingColor: dataStore.settings.defaultBindingColor,
             modelIsDownloaded: dataStore.settings.modelIsDownloaded,
-            modelVersion: dataStore.settings.modelVersion
+            modelVersion: dataStore.settings.modelVersion,
+            readingFontSizePreference: dataStore.settings.readingFontSizePreference,
+            openAtLoginEnabled: dataStore.settings.openAtLoginEnabled
         )
         dataStore.updateSettings(updated)
     }
