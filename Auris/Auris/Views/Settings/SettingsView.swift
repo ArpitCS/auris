@@ -552,14 +552,15 @@ struct SettingsView: View {
         modelMessage = nil
 
         do {
-            try await TTSEngine.shared.loadModel()
+            let modelsDirectory = Persistence.appSupportDirectory.appendingPathComponent("models", isDirectory: true)
+            try await ModelDownloadService.shared.downloadModel(to: modelsDirectory) { _ in }
             updateSettings(
                 modelIsDownloaded: true,
                 modelVersion: dataStore.settings.modelVersion ?? "main"
             )
             modelMessage = "Model downloaded and ready to use."
         } catch {
-            modelMessage = "Download failed: \(error.localizedDescription)"
+            modelMessage = ModelDownloadService.shared.displayMessage(for: error)
         }
 
         isDownloadingModel = false

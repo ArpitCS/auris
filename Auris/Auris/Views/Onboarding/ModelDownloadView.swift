@@ -155,8 +155,7 @@ struct ModelDownloadView: View {
         errorMessage = nil
 
         do {
-            let downloader = ModelFileDownloader()
-            try await downloader.downloadModel(to: modelsDirectory()) { fraction in
+            try await ModelDownloadService.shared.downloadModel(to: modelsDirectory()) { fraction in
                 Task { @MainActor in
                     progress = fraction
                 }
@@ -180,7 +179,7 @@ struct ModelDownloadView: View {
             }
         } catch {
             phase = .failed
-            errorMessage = error.localizedDescription
+            errorMessage = ModelDownloadService.shared.displayMessage(for: error)
         }
     }
 
@@ -195,123 +194,4 @@ private enum DownloadPhase {
     case downloading
     case ready
     case failed
-}
-
-private struct ModelFileDescriptor {
-    let remoteURL: URL
-    let localPath: String
-}
-
-private final class ModelFileDownloader {
-    private let files: [ModelFileDescriptor] = [
-        ModelFileDescriptor(
-            remoteURL: URL(string: "https://huggingface.co/lucasnewman/f5-tts-mlx/resolve/main/config.json")!,
-            localPath: "config.json"
-        ),
-        ModelFileDescriptor(
-            remoteURL: URL(string: "https://huggingface.co/lucasnewman/f5-tts-mlx/resolve/main/model.safetensors")!,
-            localPath: "model.safetensors"
-        ),
-        ModelFileDescriptor(
-            remoteURL: URL(string: "https://huggingface.co/lucasnewman/f5-tts-mlx/resolve/main/vocos/config.json")!,
-            localPath: "vocos/config.json"
-        ),
-        ModelFileDescriptor(
-            remoteURL: URL(string: "https://huggingface.co/lucasnewman/f5-tts-mlx/resolve/main/vocos/model.safetensors")!,
-            localPath: "vocos/model.safetensors"
-        )
-    ]
-
-    func downloadModel(
-        to destinationDirectory: URL,
-        onProgress: @escaping @Sendable (Double) -> Void
-    ) async throws {
-        let fileManager = FileManager.default
-        try fileManager.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
-
-        let totalWeight = Double(files.count)
-
-        for (index, file) in files.enumerated() {
-            let destination = destinationDirectory.appendingPathComponent(file.localPath)
-            try fileManager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-
-            try await downloadSingleFile(from: file.remoteURL, to: destination) { fileProgress in
-                let combined = (Double(index) + fileProgress) / totalWeight
-                onProgress(min(max(combined, 0), 1))
-            }
-        }
-
-        onProgress(1)
-    }
-
-    private func downloadSingleFile(
-        from remoteURL: URL,
-        to localURL: URL,
-        onProgress: @escaping @Sendable (Double) -> Void
-    ) async throws {
-        let delegate = URLSessionProgressDelegate(onProgress: onProgress)
-        let session = URLSession(
-            configuration: .default,
-            delegate: delegate,
-            delegateQueue: nil
-        )
-
-        defer {
-            session.invalidateAndCancel()
-        }
-
-        let tempURL: URL = try await withCheckedThrowingContinuation { continuation in
-            delegate.onFinish = { result in
-                continuation.resume(with: result)
-            }
-
-            let task = session.downloadTask(with: remoteURL)
-            task.resume()
-        }
-
-        let fileManager = FileManager.default
-        if fileManager.fileExists(atPath: localURL.path) {
-            try fileManager.removeItem(at: localURL)
-        }
-        try fileManager.moveItem(at: tempURL, to: localURL)
-    }
-}
-
-private final class URLSessionProgressDelegate: NSObject, URLSessionDownloadDelegate {
-    let onProgress: @Sendable (Double) -> Void
-    var onFinish: ((Result<URL, Error>) -> Void)?
-
-    init(onProgress: @escaping @Sendable (Double) -> Void) {
-        self.onProgress = onProgress
-    }
-
-    func urlSession(
-        _ session: URLSession,
-        downloadTask: URLSessionDownloadTask,
-        didWriteData bytesWritten: Int64,
-        totalBytesWritten: Int64,
-        totalBytesExpectedToWrite: Int64
-    ) {
-        guard totalBytesExpectedToWrite > 0 else { return }
-        let fraction = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
-        onProgress(min(max(fraction, 0), 1))
-    }
-
-    func urlSession(
-        _ session: URLSession,
-        downloadTask: URLSessionDownloadTask,
-        didFinishDownloadingTo location: URL
-    ) {
-        onFinish?(.success(location))
-    }
-
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        didCompleteWithError error: Error?
-    ) {
-        if let error {
-            onFinish?(.failure(error))
-        }
-    }
 }
