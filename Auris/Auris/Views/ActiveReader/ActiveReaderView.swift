@@ -13,7 +13,6 @@ struct ActiveReaderView: View {
     @State private var prefersLargeText = false
     @State private var followMode = false
     @State private var shuffleEnabled = false
-    @State private var chapterErrorMessage: String?
     @State private var showGenerationProgressSheet = false
     @State private var bookToEdit: Audiobook?
     @State private var bookToDelete: Audiobook?
@@ -463,14 +462,6 @@ struct ActiveReaderView: View {
                 .stroke(AurisColors.border)
         }
         .aurisShadow(AurisShadows.floatingShadow)
-        .overlay(alignment: .topLeading) {
-            if let chapterErrorMessage {
-                Text(chapterErrorMessage)
-                    .font(AurisFonts.small)
-                    .foregroundStyle(AurisColors.destructive)
-                    .padding(.top, -24)
-            }
-        }
     }
 
     private func controlButton(symbol: String, action: @escaping () -> Void) -> some View {
@@ -545,21 +536,19 @@ struct ActiveReaderView: View {
 
     private func enqueueChapter(_ chapter: Chapter) {
         guard let voiceURL = resolveVoiceProfileURL(for: currentAudiobook) else {
-            chapterErrorMessage = "No voice profile selected. Set one in Settings or assign a profile to this book."
+            ToastManager.shared.showToast(message: "No voice profile selected. Set one in Settings or assign a profile to this book.", style: .error)
             return
         }
 
-        chapterErrorMessage = nil
         generationQueue.enqueueChapters([chapter], of: currentAudiobook, voiceProfileURL: voiceURL)
     }
 
     private func generateAllChapters() {
         guard let voiceURL = resolveVoiceProfileURL(for: currentAudiobook) else {
-            chapterErrorMessage = "No voice profile selected. Set one in Settings or assign a profile to this book."
+            ToastManager.shared.showToast(message: "No voice profile selected. Set one in Settings or assign a profile to this book.", style: .error)
             return
         }
 
-        chapterErrorMessage = nil
         let chaptersToGenerate = currentAudiobook.chapters.filter {
             !($0.generationStatus == .completed && $0.audioFileURL != nil)
         }
@@ -582,8 +571,9 @@ struct ActiveReaderView: View {
             Task {
                 do {
                     try await ExportService.shared.export(audiobook: book, to: url, format: format)
+                    ToastManager.shared.showToast(message: "Export completed successfully.", style: .success)
                 } catch {
-                    chapterErrorMessage = "Export failed: \(error.localizedDescription)"
+                    ToastManager.shared.showToast(message: "Export failed: \(error.localizedDescription)", style: .error)
                 }
             }
         }

@@ -28,6 +28,7 @@ struct AppShell: View {
 
     @StateObject private var router = AppRouter()
     @StateObject private var dataStore = DataStore.shared
+    @StateObject private var toastManager = ToastManager.shared
     @AppStorage("auris.darkModeEnabled") private var darkModeEnabled = false
     @AppStorage("auris.hasSeenModelDownloadOnboarding") private var hasSeenModelDownloadOnboarding = false
     @State private var showSettingsSheet = false
@@ -53,6 +54,16 @@ struct AppShell: View {
             detailView
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(AurisColors.background)
+                .overlay(alignment: .top) {
+                    if let toast = toastManager.currentToast {
+                        ToastView(toast: toast, onDismiss: {
+                            toastManager.dismiss()
+                        })
+                        .padding(.top, AurisSpacing.md)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .zIndex(100)
+                    }
+                }
         }
         .frame(minWidth: minimumWindowWidth, minHeight: minimumWindowHeight)
         .toolbar {

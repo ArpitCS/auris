@@ -6,7 +6,6 @@ struct ModelDownloadView: View {
 
     @State private var phase: DownloadPhase = .idle
     @State private var progress: Double = 0
-    @State private var errorMessage: String?
 
     let onSkip: () -> Void
     let onCompleted: () -> Void
@@ -91,11 +90,6 @@ struct ModelDownloadView: View {
 
         case .failed:
             VStack(spacing: AurisSpacing.xs) {
-                Text(errorMessage ?? "Download failed")
-                    .font(AurisFonts.caption)
-                    .foregroundStyle(AurisColors.destructive)
-                    .multilineTextAlignment(.center)
-
                 Button("Retry") {
                     Task { await startDownload() }
                 }
@@ -153,7 +147,6 @@ struct ModelDownloadView: View {
     private func startDownload() async {
         phase = .downloading
         progress = 0
-        errorMessage = nil
 
         do {
             try await ModelDownloadService.shared.downloadModel(to: modelsDirectory()) { fraction in
@@ -180,7 +173,7 @@ struct ModelDownloadView: View {
             }
         } catch {
             phase = .failed
-            errorMessage = ModelDownloadService.shared.displayMessage(for: error)
+            ToastManager.shared.showToast(message: ModelDownloadService.shared.displayMessage(for: error), style: .error)
         }
     }
 

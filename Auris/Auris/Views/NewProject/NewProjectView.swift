@@ -12,7 +12,6 @@ struct NewProjectView: View {
     @State private var authorText = ""
     @State private var selectedBinding = BindingColor.oxblood
     @State private var selectedFileURL: URL?
-    @State private var validationMessage: String?
     @State private var isCreating = false
 
     init(onCancel: @escaping () -> Void = {}, onCreated: @escaping (Audiobook) -> Void = { _ in }) {
@@ -161,12 +160,6 @@ struct NewProjectView: View {
                 }
             }
 
-            if let validationMessage {
-                Text(validationMessage)
-                    .font(AurisFonts.caption)
-                    .foregroundStyle(AurisColors.destructive)
-            }
-
             Spacer()
 
             HStack(spacing: AurisSpacing.sm) {
@@ -242,7 +235,6 @@ struct NewProjectView: View {
 
         if panel.runModal() == .OK {
             selectedFileURL = panel.url
-            validationMessage = nil
         }
     }
 
@@ -257,16 +249,15 @@ struct NewProjectView: View {
     private func createFolio() {
         let trimmedTitle = titleText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTitle.isEmpty else {
-            validationMessage = "Please enter a title before creating the folio."
+            ToastManager.shared.showToast(message: "Please enter a title before creating the folio.", style: .error)
             return
         }
 
         guard let manuscriptURL = selectedFileURL else {
-            validationMessage = "Please choose a manuscript file (.txt, .epub, or .pdf)."
+            ToastManager.shared.showToast(message: "Please choose a manuscript file (.txt, .epub, or .pdf).", style: .error)
             return
         }
 
-        validationMessage = nil
         isCreating = true
 
         Task {
@@ -310,7 +301,7 @@ struct NewProjectView: View {
                 dataStore.addAudiobook(book)
                 onCreated(book)
             } catch {
-                validationMessage = error.localizedDescription
+                ToastManager.shared.showToast(message: error.localizedDescription, style: .error)
             }
 
             isCreating = false

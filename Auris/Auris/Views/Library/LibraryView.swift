@@ -14,7 +14,6 @@ struct LibraryView: View {
     @State private var bookToEdit: Audiobook?
     @State private var showGenerationProgressSheetFor: Audiobook?
     @State private var bookToDelete: Audiobook?
-    @State private var errorMessage: String?
 
 
     private let columns = Array(
@@ -61,13 +60,6 @@ struct LibraryView: View {
                 Text("Are you sure you want to delete '\(title)' from your library? This action cannot be undone.")
             } else {
                 Text("Are you sure you want to delete this audiobook?")
-            }
-        }
-        .alert("Error", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-            Button("OK", role: .cancel) { errorMessage = nil }
-        } message: {
-            if let errorMessage {
-                Text(errorMessage)
             }
         }
     }
@@ -206,7 +198,7 @@ struct LibraryView: View {
 
     private func generateAllChapters(for book: Audiobook) {
         guard let voiceURL = resolveVoiceProfileURL(for: book) else {
-            errorMessage = "No voice profile selected. Set one in Settings or assign a profile to this book."
+            ToastManager.shared.showToast(message: "No voice profile selected. Set one in Settings or assign a profile to this book.", style: .error)
             return
         }
 
@@ -238,8 +230,9 @@ struct LibraryView: View {
             Task {
                 do {
                     try await ExportService.shared.export(audiobook: book, to: url, format: format)
+                    ToastManager.shared.showToast(message: "Export completed successfully.", style: .success)
                 } catch {
-                    errorMessage = "Export failed: \(error.localizedDescription)"
+                    ToastManager.shared.showToast(message: "Export failed: \(error.localizedDescription)", style: .error)
                 }
             }
         }

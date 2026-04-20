@@ -15,10 +15,8 @@ struct SettingsView: View {
 
     @State private var isDownloadingModel = false
     @State private var downloadProgress: Double = 0
-    @State private var modelMessage: String?
 
     @State private var audioCacheSizeBytes: Int64 = 0
-    @State private var storageMessage: String?
 
     var onDone: () -> Void
 
@@ -213,12 +211,6 @@ struct SettingsView: View {
                             .buttonStyle(.borderedProminent)
                             .tint(AurisColors.accent)
                         }
-
-                        if let modelMessage {
-                            Text(modelMessage)
-                                .font(AurisFonts.small)
-                                .foregroundStyle(AurisColors.textSecondary)
-                        }
                     }
                 }
 
@@ -278,12 +270,6 @@ struct SettingsView: View {
                                 recalculateAudioCacheSize()
                             }
                             .buttonStyle(.bordered)
-                        }
-
-                        if let storageMessage {
-                            Text(storageMessage)
-                                .font(AurisFonts.small)
-                                .foregroundStyle(AurisColors.textSecondary)
                         }
                     }
                 }
@@ -547,14 +533,15 @@ struct SettingsView: View {
         }
 
         recalculateAudioCacheSize()
-        storageMessage = removedFiles == 0
-            ? "No generated chapter WAV files found."
-            : "Removed \(removedFiles) generated chapter WAV file\(removedFiles == 1 ? "" : "s")."
+        if removedFiles > 0 {
+            ToastManager.shared.showToast(message: "Removed \(removedFiles) generated chapter WAV file\(removedFiles == 1 ? "" : "s").", style: .success)
+        } else {
+            ToastManager.shared.showToast(message: "No generated chapter WAV files found.", style: .success)
+        }
     }
 
     private func downloadModel() async {
         isDownloadingModel = true
-        modelMessage = nil
         downloadProgress = 0
 
         do {
@@ -568,9 +555,9 @@ struct SettingsView: View {
                 modelIsDownloaded: true,
                 modelVersion: dataStore.settings.modelVersion ?? "main"
             )
-            modelMessage = "Model downloaded and ready to use."
+            ToastManager.shared.showToast(message: "Model downloaded and ready to use.", style: .success)
         } catch {
-            modelMessage = ModelDownloadService.shared.displayMessage(for: error)
+            ToastManager.shared.showToast(message: ModelDownloadService.shared.displayMessage(for: error), style: .error)
         }
 
         isDownloadingModel = false
@@ -584,7 +571,7 @@ struct SettingsView: View {
                 try SMAppService.mainApp.unregister()
             }
         } catch {
-            storageMessage = "Open at Login update failed: \(error.localizedDescription)"
+            ToastManager.shared.showToast(message: "Open at Login update failed: \(error.localizedDescription)", style: .error)
         }
     }
 
