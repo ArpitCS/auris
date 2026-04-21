@@ -2,7 +2,7 @@ import AVFoundation
 import SwiftUI
 
 struct VoiceLabView: View {
-    @StateObject private var dataStore = DataStore.shared
+    @EnvironmentObject var dataStore: DataStore
 
     @State private var recorder: AVAudioRecorder?
     @State private var meteringTimer: Timer?
@@ -166,6 +166,7 @@ struct VoiceLabView: View {
                         .shadow(color: Color.black.opacity(0.18), radius: 24, x: 0, y: 10)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(isRecording ? "Stop recording" : "Start recording")
                 }
 
                 VStack(spacing: AurisSpacing.xs) {
@@ -290,7 +291,7 @@ struct VoiceLabView: View {
                     Text("No profiles yet")
                         .font(AurisFonts.bodyBold)
                         .foregroundStyle(AurisColors.textPrimary)
-                    Text("Record a sample above, save it with a name, and it will appear here.")
+                    Text("Record your first profile in the Voice Capture section above so you can use it in your books.")
                         .font(AurisFonts.caption)
                         .foregroundStyle(AurisColors.textSecondary)
                 }
@@ -330,6 +331,7 @@ struct VoiceLabView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(AurisColors.accent)
+                .accessibilityLabel(isPlayingThis ? "Pause preview" : "Play preview")
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(profile.name)

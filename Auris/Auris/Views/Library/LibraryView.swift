@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct LibraryView: View {
-    @StateObject var dataStore = DataStore.shared
+    @EnvironmentObject var dataStore: DataStore
     @StateObject private var generationQueue = GenerationQueue.shared
 
     var onSelectNewProject: () -> Void
@@ -108,6 +108,7 @@ struct LibraryView: View {
                 }
             }
             .menuStyle(.borderlessButton)
+            .accessibilityLabel("Sort library")
         }
     }
 
@@ -115,6 +116,7 @@ struct LibraryView: View {
         HStack(spacing: AurisSpacing.sm) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(AurisColors.textTertiary)
+                .accessibilityHidden(true)
 
             TextField(
                 "",
@@ -139,11 +141,37 @@ struct LibraryView: View {
         .aurisShadow(AurisShadows.cardShadow)
     }
 
+    @ViewBuilder
     private var gridSection: some View {
-        LazyVGrid(columns: columns, alignment: .leading, spacing: AurisSpacing.xxl) {
-            AddVolumeCard(action: onSelectNewProject)
+        if dataStore.audiobooks.isEmpty {
+            VStack(spacing: AurisSpacing.md) {
+                Image(systemName: "books.vertical.fill")
+                    .font(.system(size: 64))
+                    .foregroundStyle(AurisColors.accentLight.opacity(0.8))
+                    .padding(.bottom, AurisSpacing.sm)
+                
+                Text("Your library is empty. Add your first volume.")
+                    .font(AurisFonts.headingSerif)
+                    .foregroundStyle(AurisColors.textSecondary)
+                
+                Button(action: onSelectNewProject) {
+                    Text("Add Volume")
+                        .font(AurisFonts.bodyBold)
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, AurisSpacing.xl)
+                        .padding(.vertical, AurisSpacing.sm)
+                        .background(AurisColors.accent)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.top, 100)
+        } else {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: AurisSpacing.xxl) {
+                AddVolumeCard(action: onSelectNewProject)
 
-            ForEach(filteredAndSortedBooks) { book in
+                ForEach(filteredAndSortedBooks) { book in
                 BookCard(book: book) {
                     onSelectBook(book)
                 }
@@ -167,8 +195,8 @@ struct LibraryView: View {
                 }
             }
         }
+        }
     }
-
     private var filteredAndSortedBooks: [Audiobook] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -344,12 +372,8 @@ private struct BookCard: View {
 
     @ViewBuilder
     private var coverView: some View {
-        if let coverURL = book.coverImageURL,
-            let image = NSImage(contentsOf: coverURL)
-        {
-            Image(nsImage: image)
-                .resizable()
-                .scaledToFill()
+        if let coverURL = book.coverImageURL {
+            AsyncLocalImage(url: coverURL, fallbackColorHex: book.coverColor)
         } else {
             RoundedRectangle(cornerRadius: AurisRadius.subtle)
                 .fill(Color(hex: book.coverColor).opacity(0.85))
@@ -369,5 +393,33 @@ private struct BookCard: View {
 
         let ratio = CGFloat(completed) / CGFloat(book.chapters.count)
         return min(max(ratio, 0), 1)
+    }
+}
+
+private struct AsyncLocalImage: View {
+    let url: URL
+    let fallbackColorHex: String
+    @State private var image: NSImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                RoundedRectangle(cornerRadius: AurisRadius.subtle)
+                    .fill(Color(hex: fallbackColorHex).opacity(0.85))
+            }
+        }
+        .onAppear {
+            Task {
+                if let loadedImage = NSImage(contentsOf: url) {
+                    await MainActor.run {
+                        self.image = loadedImage
+                    }
+                }
+            }
+        }
     }
 }

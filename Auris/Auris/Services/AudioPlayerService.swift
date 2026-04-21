@@ -18,6 +18,7 @@ final class AudioPlayerService: ObservableObject {
 
     private var orderedURLs: [URL] = []
     private var currentIndex: Int?
+    private var preloadedPlayerItem: AVPlayerItem?
 
     deinit {
         if let timeObserver {
@@ -35,6 +36,7 @@ final class AudioPlayerService: ObservableObject {
         } else {
             currentIndex = nil
         }
+        preloadedPlayerItem = nil
     }
 
     func play(url: URL) {
@@ -55,6 +57,7 @@ final class AudioPlayerService: ObservableObject {
         self.player = player
         attachObservers(for: item)
         currentURL = url
+        preloadedPlayerItem = nil
 
         player.playImmediately(atRate: playbackRate)
         isPlaying = true
@@ -133,11 +136,23 @@ final class AudioPlayerService: ObservableObject {
                     itemDuration > 0
                 {
                     self.duration = itemDuration
+                    
+                    if itemDuration - self.currentTime <= 5.0 {
+                        self.preloadNextChapter()
+                    }
                 } else {
                     self.duration = 0
                 }
             }
         }
+    }
+    
+    private func preloadNextChapter() {
+        guard let currentIndex, preloadedPlayerItem == nil else { return }
+        let nextIndex = currentIndex + 1
+        guard orderedURLs.indices.contains(nextIndex) else { return }
+        let nextURL = orderedURLs[nextIndex]
+        preloadedPlayerItem = AVPlayerItem(url: nextURL)
     }
 
     private func cleanupObservers() {

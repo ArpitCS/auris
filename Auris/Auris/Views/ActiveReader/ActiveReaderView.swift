@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 struct ActiveReaderView: View {
     let audiobook: Audiobook
 
-    @StateObject private var dataStore = DataStore.shared
+    @EnvironmentObject var dataStore: DataStore
     @StateObject private var generationQueue = GenerationQueue.shared
     @StateObject private var audioPlayer = AudioPlayerService()
 
@@ -308,41 +308,68 @@ struct ActiveReaderView: View {
                         .stroke(AurisColors.border)
                 }
 
-            ScrollViewReader { reader in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: AurisSpacing.lg) {
-                        if let chapter = selectedChapter {
-                            Text("CHAPTER \(chapter.index + 1)")
-                                .font(AurisFonts.caption)
-                                .tracking(2.5)
-                                .foregroundStyle(AurisColors.accent)
-                                .textCase(.uppercase)
-                                .id(chapter.id)
-
-                            Text(chapterDisplayTitle(chapter))
-                                .font(readerHeadingFont(metrics: metrics))
-                                .foregroundStyle(AurisColors.textPrimary)
-
-                            Text(chapter.rawText)
-                                .font(readerBodyFont(metrics: metrics))
-                                .lineSpacing(readerLineSpacing(metrics: metrics))
-                                .foregroundStyle(AurisColors.textPrimary)
-                                .textSelection(.enabled)
-                        } else {
-                            Text("No chapter selected")
-                                .font(AurisFonts.headingSerif)
-                                .foregroundStyle(AurisColors.textSecondary)
-                        }
+            if playableChapterURLs.isEmpty {
+                VStack(spacing: AurisSpacing.md) {
+                    Image(systemName: "waveform.slash")
+                        .font(.system(size: 48))
+                        .foregroundStyle(AurisColors.textSecondary)
+                        .accessibilityHidden(true)
+                    Text("No chapters generated yet")
+                        .font(AurisFonts.headingSerif)
+                        .foregroundStyle(AurisColors.textPrimary)
+                    Text("Select a voice profile and generate the audio to listen or read along.")
+                        .font(AurisFonts.caption)
+                        .foregroundStyle(AurisColors.textSecondary)
+                        .multilineTextAlignment(.center)
+                    Button("Generate Audio") {
+                        generateAllChapters()
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, metrics.readerHorizontalInset)
-                    .padding(.top, metrics.readerTopInset)
-                    .padding(.bottom, 180)
+                    .buttonStyle(.borderedProminent)
+                    .tint(AurisColors.accent)
                 }
-                .onChange(of: activeChapterID) { _, newValue in
-                    guard let newValue else { return }
-                    withAnimation(.easeInOut(duration: 0.25)) {
-                        reader.scrollTo(newValue, anchor: .top)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollViewReader { reader in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: AurisSpacing.lg) {
+                            if let chapter = selectedChapter {
+                                Text("CHAPTER \(chapter.index + 1)")
+                                    .font(AurisFonts.caption)
+                                    .tracking(2.5)
+                                    .foregroundStyle(AurisColors.accent)
+                                    .textCase(.uppercase)
+                                    .id(chapter.id)
+
+                                Text(chapterDisplayTitle(chapter))
+                                    .font(readerHeadingFont(metrics: metrics))
+                                    .foregroundStyle(AurisColors.textPrimary)
+
+                                LazyVStack(alignment: .leading, spacing: readerLineSpacing(metrics: metrics) * 2.1) {
+                                    let paragraphs = chapter.rawText.components(separatedBy: "\n\n")
+                                    ForEach(Array(paragraphs.enumerated()), id: \.offset) { index, paragraph in
+                                        Text(paragraph)
+                                            .font(readerBodyFont(metrics: metrics))
+                                            .lineSpacing(readerLineSpacing(metrics: metrics))
+                                            .foregroundStyle(AurisColors.textPrimary)
+                                            .textSelection(.enabled)
+                                    }
+                                }
+                            } else {
+                                Text("No chapter selected")
+                                    .font(AurisFonts.headingSerif)
+                                    .foregroundStyle(AurisColors.textSecondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, metrics.readerHorizontalInset)
+                        .padding(.top, metrics.readerTopInset)
+                        .padding(.bottom, 180)
+                    }
+                    .onChange(of: activeChapterID) { _, newValue in
+                        guard let newValue else { return }
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            reader.scrollTo(newValue, anchor: .top)
+                        }
                     }
                 }
             }
@@ -359,6 +386,7 @@ struct ActiveReaderView: View {
                 .foregroundStyle(AurisColors.textSecondary)
                 .background(AurisColors.surface)
                 .clipShape(RoundedRectangle(cornerRadius: AurisRadius.button))
+                .accessibilityLabel("Toggle large text")
 
                 Button {
                     followMode.toggle()
@@ -371,6 +399,7 @@ struct ActiveReaderView: View {
                 .foregroundStyle(AurisColors.textSecondary)
                 .background(AurisColors.surface)
                 .clipShape(RoundedRectangle(cornerRadius: AurisRadius.button))
+                .accessibilityLabel("Toggle follow mode")
             }
             .padding(AurisSpacing.md)
         }
@@ -414,10 +443,13 @@ struct ActiveReaderView: View {
                 controlButton(symbol: shuffleEnabled ? "shuffle.circle.fill" : "shuffle") {
                     shuffleEnabled.toggle()
                 }
+                .accessibilityLabel("Toggle shuffle")
 
                 controlButton(symbol: "backward.end.fill") {
                     jumpChapter(step: -1)
                 }
+                .keyboardShortcut(.leftArrow, modifiers: .command)
+                .accessibilityLabel("Previous chapter")
 
                 Button {
                     audioPlayer.togglePlayPause()
@@ -430,10 +462,14 @@ struct ActiveReaderView: View {
                         .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
+                .keyboardShortcut(.space, modifiers: [])
+                .accessibilityLabel(audioPlayer.isPlaying ? "Pause" : "Play")
 
                 controlButton(symbol: "forward.end.fill") {
                     jumpChapter(step: 1)
                 }
+                .keyboardShortcut(.rightArrow, modifiers: .command)
+                .accessibilityLabel("Next chapter")
 
                 Button {
                     audioPlayer.cyclePlaybackRate()
@@ -450,6 +486,7 @@ struct ActiveReaderView: View {
                         }
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Cycle playback rate")
             }
         }
         .frame(width: width, height: 126)

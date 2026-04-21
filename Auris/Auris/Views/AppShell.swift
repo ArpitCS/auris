@@ -27,10 +27,10 @@ struct AppShell: View {
     private let minimumWindowHeight: CGFloat = 700
 
     @StateObject private var router = AppRouter()
-    @StateObject private var dataStore = DataStore.shared
+    @EnvironmentObject var dataStore: DataStore
+    @EnvironmentObject var alertManager: AlertManager
     @StateObject private var toastManager = ToastManager.shared
     @AppStorage("auris.darkModeEnabled") private var darkModeEnabled = false
-    @AppStorage("auris.hasSeenModelDownloadOnboarding") private var hasSeenModelDownloadOnboarding = false
     @State private var showSettingsSheet = false
     @State private var hasAppliedSavedWindowFrame = false
 
@@ -83,10 +83,17 @@ struct AppShell: View {
             )
         )
         .overlay(alignment: .topLeading) {
-            Button("Open Settings") {
-                showSettingsSheet = true
+            HStack {
+                Button("Open Settings") {
+                    showSettingsSheet = true
+                }
+                .keyboardShortcut(",", modifiers: .command)
+                
+                Button("New Project") {
+                    router.selectedRoute = .newProject
+                }
+                .keyboardShortcut("n", modifiers: .command)
             }
-            .keyboardShortcut(",", modifiers: .command)
             .opacity(0.0001)
             .frame(width: 1, height: 1)
             .accessibilityHidden(true)
@@ -94,19 +101,14 @@ struct AppShell: View {
         .sheet(isPresented: $showSettingsSheet) {
             settingsSheet
         }
-        .overlay {
-            if showsModelOnboarding {
-                ModelDownloadView(
-                    onSkip: {
-                        hasSeenModelDownloadOnboarding = true
-                    },
-                    onCompleted: {
-                        hasSeenModelDownloadOnboarding = true
-                    }
-                )
-                .transition(.opacity)
-                .zIndex(10)
-            }
+        .alert(item: $alertManager.activeAlert) { alert in
+            Alert(
+                title: Text(alert.title),
+                message: Text(alert.message),
+                dismissButton: .default(Text("OK")) {
+                    alert.onDismiss?()
+                }
+            )
         }
         .onAppear {
             applyAppearance()
@@ -156,10 +158,6 @@ struct AppShell: View {
             showSettingsSheet = false
         })
         .frame(width: 1036, height: 634)
-    }
-
-    private var showsModelOnboarding: Bool {
-        !dataStore.settings.modelIsDownloaded && !hasSeenModelDownloadOnboarding
     }
 
     private func openSupport() {

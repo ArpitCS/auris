@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct NewProjectView: View {
-    @StateObject private var dataStore = DataStore.shared
+    @EnvironmentObject var dataStore: DataStore
 
     let onCancel: () -> Void
     let onCreated: (Audiobook) -> Void

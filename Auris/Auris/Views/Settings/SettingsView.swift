@@ -10,7 +10,7 @@ struct SettingsView: View {
         case about
     }
 
-    @StateObject private var dataStore = DataStore.shared
+    @EnvironmentObject var dataStore: DataStore
     @State private var selectedTab: Tab = .general
 
     @State private var isDownloadingModel = false
