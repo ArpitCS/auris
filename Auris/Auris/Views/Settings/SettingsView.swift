@@ -11,6 +11,7 @@ struct SettingsView: View {
     }
 
     @EnvironmentObject var dataStore: DataStore
+    @EnvironmentObject var ttsEngine: TTSEngine
     @State private var selectedTab: Tab = .general
 
     @State private var isDownloadingModel = false
@@ -179,10 +180,10 @@ struct SettingsView: View {
 
                         HStack(spacing: AurisSpacing.sm) {
                             Circle()
-                                .fill(dataStore.settings.modelIsDownloaded ? Color.green : Color.red)
+                                .fill(ttsEngine.isModelInstalled ? Color.green : Color.red)
                                 .frame(width: 10, height: 10)
 
-                            Text(dataStore.settings.modelIsDownloaded ? "Downloaded" : "Not Downloaded")
+                            Text(ttsEngine.isModelInstalled ? "Downloaded" : "Not Downloaded")
                                 .font(AurisFonts.caption)
                                 .foregroundStyle(AurisColors.textSecondary)
                         }
@@ -197,7 +198,7 @@ struct SettingsView: View {
                                     .font(AurisFonts.small)
                                     .foregroundStyle(AurisColors.textSecondary)
                             }
-                        } else if !dataStore.settings.modelIsDownloaded {
+                        } else if !ttsEngine.isModelInstalled {
                             Button {
                                 Task { await downloadModel() }
                             } label: {
@@ -422,7 +423,6 @@ struct SettingsView: View {
     private func updateSettings(
         defaultVoiceProfileID: UUID?? = nil,
         defaultBindingColor: String? = nil,
-        modelIsDownloaded: Bool? = nil,
         modelVersion: String?? = nil,
         readingFontSizePreference: ReadingFontSizePreference? = nil,
         openAtLoginEnabled: Bool? = nil
@@ -431,7 +431,6 @@ struct SettingsView: View {
         let updated = AppSettings(
             defaultVoiceProfileID: defaultVoiceProfileID ?? current.defaultVoiceProfileID,
             defaultBindingColor: defaultBindingColor ?? current.defaultBindingColor,
-            modelIsDownloaded: modelIsDownloaded ?? current.modelIsDownloaded,
             modelVersion: modelVersion ?? current.modelVersion,
             readingFontSizePreference: readingFontSizePreference ?? current.readingFontSizePreference,
             openAtLoginEnabled: openAtLoginEnabled ?? current.openAtLoginEnabled
@@ -545,19 +544,18 @@ struct SettingsView: View {
         downloadProgress = 0
 
         do {
-            let modelsDirectory = Persistence.appSupportDirectory.appendingPathComponent("models", isDirectory: true)
-            try await ModelDownloadService.shared.downloadModel(to: modelsDirectory) { fraction in
+            try await ttsEngine.downloadAndLoadModel(downloadProgress: { progress in
                 Task { @MainActor in
-                    downloadProgress = fraction
+                    if progress.totalUnitCount > 0 {
+                        downloadProgress =
+                            Double(progress.completedUnitCount)
+                            / Double(progress.totalUnitCount)
+                    }
                 }
-            }
-            updateSettings(
-                modelIsDownloaded: true,
-                modelVersion: dataStore.settings.modelVersion ?? "main"
-            )
+            })
             ToastManager.shared.showToast(message: "Model downloaded and ready to use.", style: .success)
         } catch {
-            ToastManager.shared.showToast(message: ModelDownloadService.shared.displayMessage(for: error), style: .error)
+            ToastManager.shared.showToast(message: "Model download failed: \(error.localizedDescription)", style: .error)
         }
 
         isDownloadingModel = false

@@ -742,7 +742,6 @@ struct VoiceLabView: View {
         let updated = AppSettings(
             defaultVoiceProfileID: profileID,
             defaultBindingColor: dataStore.settings.defaultBindingColor,
-            modelIsDownloaded: dataStore.settings.modelIsDownloaded,
             modelVersion: dataStore.settings.modelVersion,
             readingFontSizePreference: dataStore.settings.readingFontSizePreference,
             openAtLoginEnabled: dataStore.settings.openAtLoginEnabled

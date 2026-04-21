@@ -20,7 +20,6 @@ enum ReadingFontSizePreference: String, Codable, CaseIterable, Hashable {
 struct AppSettings: Codable, Identifiable, Hashable {
     let defaultVoiceProfileID: UUID?
     let defaultBindingColor: String
-    let modelIsDownloaded: Bool
     let modelVersion: String?
     let readingFontSizePreference: ReadingFontSizePreference
     let openAtLoginEnabled: Bool
@@ -32,14 +31,12 @@ struct AppSettings: Codable, Identifiable, Hashable {
     init(
         defaultVoiceProfileID: UUID?,
         defaultBindingColor: String,
-        modelIsDownloaded: Bool,
         modelVersion: String?,
         readingFontSizePreference: ReadingFontSizePreference,
         openAtLoginEnabled: Bool
     ) {
         self.defaultVoiceProfileID = defaultVoiceProfileID
         self.defaultBindingColor = defaultBindingColor
-        self.modelIsDownloaded = modelIsDownloaded
         self.modelVersion = modelVersion
         self.readingFontSizePreference = readingFontSizePreference
         self.openAtLoginEnabled = openAtLoginEnabled
@@ -48,7 +45,6 @@ struct AppSettings: Codable, Identifiable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case defaultVoiceProfileID
         case defaultBindingColor
-        case modelIsDownloaded
         case modelVersion
         case readingFontSizePreference
         case openAtLoginEnabled
@@ -58,7 +54,6 @@ struct AppSettings: Codable, Identifiable, Hashable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         defaultVoiceProfileID = try container.decodeIfPresent(UUID.self, forKey: .defaultVoiceProfileID)
         defaultBindingColor = try container.decode(String.self, forKey: .defaultBindingColor)
-        modelIsDownloaded = try container.decode(Bool.self, forKey: .modelIsDownloaded)
         modelVersion = try container.decodeIfPresent(String.self, forKey: .modelVersion)
         readingFontSizePreference = try container.decodeIfPresent(ReadingFontSizePreference.self, forKey: .readingFontSizePreference) ?? .medium
         openAtLoginEnabled = try container.decodeIfPresent(Bool.self, forKey: .openAtLoginEnabled) ?? false

@@ -10,7 +10,6 @@ final class DataStore: ObservableObject {
     @Published private(set) var settings = AppSettings(
         defaultVoiceProfileID: nil,
         defaultBindingColor: "#8B4513",
-        modelIsDownloaded: false,
         modelVersion: nil,
         readingFontSizePreference: .medium,
         openAtLoginEnabled: false
@@ -74,7 +73,6 @@ final class DataStore: ObservableObject {
             settings = AppSettings(
                 defaultVoiceProfileID: nil,
                 defaultBindingColor: settings.defaultBindingColor,
-                modelIsDownloaded: settings.modelIsDownloaded,
                 modelVersion: settings.modelVersion,
                 readingFontSizePreference: settings.readingFontSizePreference,
                 openAtLoginEnabled: settings.openAtLoginEnabled

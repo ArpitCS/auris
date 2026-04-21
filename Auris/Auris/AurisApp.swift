@@ -18,7 +18,7 @@ struct AurisApp: App {
     var body: some Scene {
         WindowGroup {
             ZStack {
-                if !dataStore.settings.modelIsDownloaded && !hasSeenModelDownloadOnboarding {
+                if !ttsEngine.isModelInstalled && !hasSeenModelDownloadOnboarding {
                     ModelDownloadView(
                         onSkip: {
                             hasSeenModelDownloadOnboarding = true

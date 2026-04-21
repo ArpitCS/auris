@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 struct ModelDownloadView: View {
-    @StateObject private var dataStore = DataStore.shared
+    @EnvironmentObject var ttsEngine: TTSEngine
 
     @State private var phase: DownloadPhase = .idle
     @State private var progress: Double = 0
@@ -55,7 +55,7 @@ struct ModelDownloadView: View {
             .aurisShadow(AurisShadows.floatingShadow)
         }
         .onAppear {
-            if dataStore.settings.modelIsDownloaded {
+            if ttsEngine.isModelInstalled {
                 phase = .ready
             }
         }
@@ -149,22 +149,15 @@ struct ModelDownloadView: View {
         progress = 0
 
         do {
-            try await ModelDownloadService.shared.downloadModel(to: modelsDirectory()) { fraction in
+            try await ttsEngine.downloadAndLoadModel(downloadProgress: { downloadProgress in
                 Task { @MainActor in
-                    progress = fraction
+                    if downloadProgress.totalUnitCount > 0 {
+                        progress =
+                            Double(downloadProgress.completedUnitCount)
+                            / Double(downloadProgress.totalUnitCount)
+                    }
                 }
-            }
-
-            let current = dataStore.settings
-            let updated = AppSettings(
-                defaultVoiceProfileID: current.defaultVoiceProfileID,
-                defaultBindingColor: current.defaultBindingColor,
-                modelIsDownloaded: true,
-                modelVersion: current.modelVersion ?? "main",
-                readingFontSizePreference: current.readingFontSizePreference,
-                openAtLoginEnabled: current.openAtLoginEnabled
-            )
-            dataStore.updateSettings(updated)
+            })
 
             phase = .ready
 
@@ -173,13 +166,8 @@ struct ModelDownloadView: View {
             }
         } catch {
             phase = .failed
-            ToastManager.shared.showToast(message: ModelDownloadService.shared.displayMessage(for: error), style: .error)
+            ToastManager.shared.showToast(message: error.localizedDescription, style: .error)
         }
-    }
-
-    private func modelsDirectory() -> URL {
-        Persistence.appSupportDirectory
-            .appendingPathComponent("models", isDirectory: true)
     }
 }
 
