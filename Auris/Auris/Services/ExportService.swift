@@ -108,18 +108,22 @@ final class ExportService {
         }
 
         // We use AppleM4A preset and outputFileType = .m4a, but the destination URL uses .m4b extension which is natively supported.
-        exportSession.outputURL = destinationURL
-        exportSession.outputFileType = .m4a
         exportSession.metadata = [titleItem, authorItem]
 
-        await exportSession.export()
+        if #available(macOS 15.0, *) {
+            try await exportSession.export(to: destinationURL, as: .m4a)
+        } else {
+            exportSession.outputURL = destinationURL
+            exportSession.outputFileType = .m4a
+            await exportSession.export()
 
-        if let error = exportSession.error {
-            throw error
-        }
-        
-        if exportSession.status != .completed {
-            throw NSError(domain: "ExportError", code: 4, userInfo: [NSLocalizedDescriptionKey: "Export session failed with unknown error."])
+            if let error = exportSession.error {
+                throw error
+            }
+            
+            if exportSession.status != .completed {
+                throw NSError(domain: "ExportError", code: 4, userInfo: [NSLocalizedDescriptionKey: "Export session failed with unknown error."])
+            }
         }
     }
 }

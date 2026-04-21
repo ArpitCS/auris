@@ -124,15 +124,20 @@ final class DataStore: ObservableObject {
         )
         let libraryURL = Persistence.libraryJSONPath
 
-        writeQueue.async {
-            do {
-                let encoder = JSONEncoder()
-                encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-                let data = try encoder.encode(payload)
-                try data.write(to: libraryURL, options: .atomic)
-            } catch {
-                print("Failed to save library.json: \(error)")
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let data = try encoder.encode(payload)
+            
+            writeQueue.async {
+                do {
+                    try data.write(to: libraryURL, options: .atomic)
+                } catch {
+                    print("Failed to save library.json: \(error)")
+                }
             }
+        } catch {
+            print("Failed to encode library.json: \(error)")
         }
     }
 
@@ -151,7 +156,7 @@ final class DataStore: ObservableObject {
     }
 }
 
-private struct LibraryPayload: Codable, Hashable {
+private struct LibraryPayload: Codable, Hashable, Sendable {
     let audiobooks: [Audiobook]
     let voiceProfiles: [VoiceProfile]
     let settings: AppSettings
