@@ -1,7 +1,7 @@
 export const releases = [
   {
     version: "1.0.0",
-    date: "Coming soon",
+    date: "9 December 2026",
     notes: [
       "On-device narration with 27 natural voices (American and British).",
       "Import EPUB, PDF and plain text with automatic chapter detection.",

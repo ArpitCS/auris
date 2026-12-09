@@ -12,7 +12,7 @@ export const site = {
 
   // Release facts. Update with each release.
   version: "1.0.0",
-  released: false, // flip to true when the first DMG is published
+  released: true,
   minOS: "macOS 14 Sonoma",
   chip: "Apple Silicon (M1 or later)",
   modelDownloadMB: 340,
