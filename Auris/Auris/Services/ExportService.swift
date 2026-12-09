@@ -1,9 +1,44 @@
-import AVFoundation
 import AppKit
+import Foundation
+import UniformTypeIdentifiers
 
 enum ExportFormat {
-    case zip
+    /// One audiobook file with chapter markers, title, author and cover.
     case m4b
+    /// A folder of per-chapter audio files in a ZIP.
+    case zip
+
+    var fileExtension: String {
+        switch self {
+        case .m4b: return "m4b"
+        case .zip: return "zip"
+        }
+    }
+
+    var contentType: UTType {
+        switch self {
+        case .m4b: return UTType(filenameExtension: "m4b") ?? .mpeg4Audio
+        case .zip: return .zip
+        }
+    }
+
+    var menuTitle: String {
+        switch self {
+        case .m4b: return "Audiobook (.m4b) with chapters"
+        case .zip: return "Chapter files (.zip)"
+        }
+    }
+}
+
+enum ExportError: LocalizedError {
+    case nothingToExport
+
+    var errorDescription: String? {
+        switch self {
+        case .nothingToExport:
+            return "No completed chapter audio was found. Generate at least one chapter first."
+        }
+    }
 }
 
 @MainActor
@@ -12,118 +47,152 @@ final class ExportService {
 
     private init() {}
 
+    // MARK: - UI entry point
+
+    /// Shows a save panel (with a format picker) and exports `audiobook` to the chosen location.
+    func presentExportPanel(for audiobook: Audiobook) {
+        let chooser = FormatChooser(initial: .m4b, baseName: Self.sanitizedFileName(audiobook.title))
+
+        let panel = NSSavePanel()
+        panel.prompt = "Export"
+        panel.message = "Choose how to export \u{201C}\(audiobook.title)\u{201D}."
+        panel.canCreateDirectories = true
+        chooser.attach(to: panel)
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        let format = chooser.format
+        ToastManager.shared.showToast(message: "Exporting\u{2026}", style: .success)
+
+        Task {
+            do {
+                try await export(audiobook: audiobook, to: url, format: format)
+                ToastManager.shared.showToast(message: "Export completed.", style: .success)
+            } catch is CancellationError {
+                return
+            } catch {
+                ToastManager.shared.showToast(message: "Export failed: \(error.localizedDescription)", style: .error)
+            }
+        }
+    }
+
+    // MARK: - Export
+
     func export(audiobook: Audiobook, to destinationURL: URL, format: ExportFormat) async throws {
-        switch format {
-        case .zip:
-            try await exportAsZip(audiobook: audiobook, destinationURL: destinationURL)
-        case .m4b:
-            try await exportAsM4B(audiobook: audiobook, destinationURL: destinationURL)
-        }
+        let chapters = audiobook.chapters
+            .sorted { $0.index < $1.index }
+            .compactMap { chapter -> ExportChapter? in
+                guard chapter.generationStatus == .completed,
+                    let url = chapter.audioFileURL,
+                    FileManager.default.fileExists(atPath: url.path)
+                else { return nil }
+                return ExportChapter(index: chapter.index, title: Self.displayTitle(for: chapter), url: url)
+            }
+        guard !chapters.isEmpty else { throw ExportError.nothingToExport }
+
+        let title = audiobook.title
+        let author = audiobook.author
+        let coverURL = audiobook.coverImageURL
+
+        try await Task.detached(priority: .userInitiated) {
+            switch format {
+            case .m4b:
+                try await M4BExporter.export(
+                    chapters: chapters.map { M4BExporter.Chapter(title: $0.title, url: $0.url) },
+                    title: title,
+                    author: author,
+                    artwork: coverURL.flatMap(Self.artworkData(from:)),
+                    to: destinationURL
+                )
+            case .zip:
+                let folder = Self.sanitizedFileName(title)
+                let sources = chapters.map { chapter in
+                    ZipWriter.Source(
+                        entryName: String(
+                            format: "%@/%03d_%@.%@", folder, chapter.index + 1,
+                            Self.sanitizedFileName(chapter.title), chapter.url.pathExtension
+                        ),
+                        fileURL: chapter.url
+                    )
+                }
+                try ZipWriter.write(sources, to: destinationURL)
+            }
+        }.value
     }
 
-    private func exportAsZip(audiobook: Audiobook, destinationURL: URL) async throws {
-        let fileManager = FileManager.default
-        let tempDir = fileManager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        
-        // Create a root folder with the audiobook title within the zip
-        let safeTitle = audiobook.title.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
-        let bookDir = tempDir.appendingPathComponent(safeTitle.isEmpty ? "Audiobook" : safeTitle, isDirectory: true)
+    // MARK: - Helpers
 
-        try fileManager.createDirectory(at: bookDir, withIntermediateDirectories: true)
-
-        var hasAudioFiles = false
-        for chapter in audiobook.chapters {
-            if chapter.generationStatus == .completed, let audioURL = chapter.audioFileURL, fileManager.fileExists(atPath: audioURL.path) {
-                // Ensure proper three-digit padding for ordering (e.g., 001_ChapterTitle.wav)
-                let paddedIndex = String(format: "%03d", chapter.index + 1)
-                let safeChapterTitle = chapter.title.replacingOccurrences(of: "/", with: "-")
-                let destName = "\(paddedIndex)_\(safeChapterTitle).wav"
-                let destPath = bookDir.appendingPathComponent(destName)
-                
-                try fileManager.copyItem(at: audioURL, to: destPath)
-                hasAudioFiles = true
-            }
-        }
-
-        guard hasAudioFiles else {
-            throw NSError(domain: "ExportError", code: 1, userInfo: [NSLocalizedDescriptionKey: "No completed chapter audio files found to export."])
-        }
-
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-        // -r recursive, -j junk paths (but here we want the folder structure we just created, so `.` recursively relative to tempDir)
-        // Actually, cd into tempDir and zip the `bookDir` folder:
-        process.currentDirectoryURL = tempDir
-        process.arguments = ["-r", destinationURL.path, bookDir.lastPathComponent]
-
-        try process.run()
-        process.waitUntilExit()
-
-        if process.terminationStatus != 0 {
-            throw NSError(domain: "ExportError", code: Int(process.terminationStatus), userInfo: [NSLocalizedDescriptionKey: "Failed to create zip file."])
-        }
-
-        try? fileManager.removeItem(at: tempDir)
+    private struct ExportChapter: Sendable {
+        let index: Int
+        let title: String
+        let url: URL
     }
 
-    private func exportAsM4B(audiobook: Audiobook, destinationURL: URL) async throws {
-        let composition = AVMutableComposition()
-        guard let track = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
-            throw NSError(domain: "ExportError", code: 2, userInfo: [NSLocalizedDescriptionKey: "Could not create composition track."])
-        }
+    nonisolated private static func displayTitle(for chapter: Chapter) -> String {
+        let trimmed = chapter.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Chapter \(chapter.index + 1)" : trimmed
+    }
 
-        var currentTime = CMTime.zero
-        let fileManager = FileManager.default
-        var hasAudioFiles = false
+    nonisolated private static func sanitizedFileName(_ name: String) -> String {
+        let invalid = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters)
+        let cleaned = name.components(separatedBy: invalid).joined(separator: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "Audiobook" : cleaned
+    }
 
-        for chapter in audiobook.chapters {
-            if chapter.generationStatus == .completed, let audioURL = chapter.audioFileURL, fileManager.fileExists(atPath: audioURL.path) {
-                let asset = AVURLAsset(url: audioURL)
-                guard let assetTrack = try await asset.loadTracks(withMediaType: .audio).first else { continue }
-                
-                let duration = try await asset.load(.duration)
-                try track.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: assetTrack, at: currentTime)
-                currentTime = CMTimeAdd(currentTime, duration)
-                hasAudioFiles = true
-            }
-        }
+    /// Cover art must be JPEG or PNG for the audiobook file; other formats are converted to PNG.
+    nonisolated private static func artworkData(from url: URL) -> Data? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) || data.starts(with: [0xFF, 0xD8, 0xFF]) { return data }
 
-        guard hasAudioFiles else {
-             throw NSError(domain: "ExportError", code: 1, userInfo: [NSLocalizedDescriptionKey: "No completed chapter audio files found to export."])
-        }
+        guard let image = NSImage(data: data), let tiff = image.tiffRepresentation,
+            let bitmap = NSBitmapImageRep(data: tiff)
+        else { return nil }
+        return bitmap.representation(using: .png, properties: [:])
+    }
+}
 
-        // Add metadata to the composition
-        let titleItem = AVMutableMetadataItem()
-        titleItem.identifier = .commonIdentifierTitle
-        titleItem.value = audiobook.title as NSString
-        titleItem.extendedLanguageTag = "und"
+/// Drives the format pop-up shown in the save panel and keeps the file extension in sync.
+@MainActor
+private final class FormatChooser: NSObject {
+    private let formats: [ExportFormat] = [.m4b, .zip]
+    private let baseName: String
+    private weak var panel: NSSavePanel?
+    private let popUp = NSPopUpButton(frame: .zero, pullsDown: false)
 
-        let authorItem = AVMutableMetadataItem()
-        authorItem.identifier = .commonIdentifierArtist
-        authorItem.value = audiobook.author as NSString
-        authorItem.extendedLanguageTag = "und"
+    private(set) var format: ExportFormat
 
-        guard let exportSession = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetAppleM4A) else {
-            throw NSError(domain: "ExportError", code: 3, userInfo: [NSLocalizedDescriptionKey: "Could not create export session."])
-        }
+    init(initial: ExportFormat, baseName: String) {
+        self.format = initial
+        self.baseName = baseName
+        super.init()
+    }
 
-        // We use AppleM4A preset and outputFileType = .m4a, but the destination URL uses .m4b extension which is natively supported.
-        exportSession.metadata = [titleItem, authorItem]
+    func attach(to panel: NSSavePanel) {
+        self.panel = panel
 
-        if #available(macOS 15.0, *) {
-            try await exportSession.export(to: destinationURL, as: .m4a)
-        } else {
-            exportSession.outputURL = destinationURL
-            exportSession.outputFileType = .m4a
-            await exportSession.export()
+        let label = NSTextField(labelWithString: "Format:")
+        popUp.addItems(withTitles: formats.map(\.menuTitle))
+        popUp.target = self
+        popUp.action = #selector(formatChanged)
+        popUp.sizeToFit()
 
-            if let error = exportSession.error {
-                throw error
-            }
-            
-            if exportSession.status != .completed {
-                throw NSError(domain: "ExportError", code: 4, userInfo: [NSLocalizedDescriptionKey: "Export session failed with unknown error."])
-            }
-        }
+        let stack = NSStackView(views: [label, popUp])
+        stack.orientation = .horizontal
+        stack.spacing = 8
+        stack.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+        panel.accessoryView = stack
+
+        apply()
+    }
+
+    @objc private func formatChanged() {
+        format = formats[max(popUp.indexOfSelectedItem, 0)]
+        apply()
+    }
+
+    private func apply() {
+        panel?.allowedContentTypes = [format.contentType]
+        panel?.nameFieldStringValue = "\(baseName).\(format.fileExtension)"
     }
 }

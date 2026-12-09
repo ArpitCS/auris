@@ -6,9 +6,7 @@ final class DataStore: ObservableObject {
     static let shared = DataStore()
 
     @Published private(set) var audiobooks: [Audiobook] = []
-    @Published private(set) var voiceProfiles: [VoiceProfile] = []
     @Published private(set) var settings = AppSettings(
-        defaultVoiceProfileID: nil,
         defaultBindingColor: "#8B4513",
         modelVersion: nil,
         readingFontSizePreference: .medium,
@@ -38,47 +36,8 @@ final class DataStore: ObservableObject {
     }
 
     func deleteAudiobook(id: UUID) {
+        AudioPlayerService.shared.stopIfPlaying(bookID: id)
         audiobooks.removeAll { $0.id == id }
-        saveLibrary()
-    }
-
-    func addVoiceProfile(_ profile: VoiceProfile) {
-        voiceProfiles.append(profile)
-        saveLibrary()
-    }
-
-    func deleteVoiceProfile(id: UUID) {
-        voiceProfiles.removeAll { $0.id == id }
-
-        audiobooks = audiobooks.map { book in
-            guard book.voiceProfileID == id else {
-                return book
-            }
-
-            return Audiobook(
-                id: book.id,
-                title: book.title,
-                author: book.author,
-                coverColor: book.coverColor,
-                coverImageURL: book.coverImageURL,
-                sourceFileURL: book.sourceFileURL,
-                chapters: book.chapters,
-                voiceProfileID: nil,
-                createdAt: book.createdAt,
-                lastOpenedAt: book.lastOpenedAt
-            )
-        }
-
-        if settings.defaultVoiceProfileID == id {
-            settings = AppSettings(
-                defaultVoiceProfileID: nil,
-                defaultBindingColor: settings.defaultBindingColor,
-                modelVersion: settings.modelVersion,
-                readingFontSizePreference: settings.readingFontSizePreference,
-                openAtLoginEnabled: settings.openAtLoginEnabled
-            )
-        }
-
         saveLibrary()
     }
 
@@ -93,10 +52,6 @@ final class DataStore: ObservableObject {
             .appendingPathComponent(audiobookID.uuidString, isDirectory: true)
     }
 
-    func voiceProfilesDirectory() -> URL {
-        Persistence.audioCacheDirectory.appendingPathComponent("voice-profiles", isDirectory: true)
-    }
-
     private func loadLibrary() {
         let libraryURL = Persistence.libraryJSONPath
         guard fileManager.fileExists(atPath: libraryURL.path) else {
@@ -106,8 +61,7 @@ final class DataStore: ObservableObject {
         do {
             let data = try Data(contentsOf: libraryURL)
             let decoded = try JSONDecoder().decode(LibraryPayload.self, from: data)
-            audiobooks = decoded.audiobooks
-            voiceProfiles = decoded.voiceProfiles
+            audiobooks = decoded.audiobooks.map { $0.rebasingPaths() }
             settings = decoded.settings
         } catch {
             print("Failed to load library.json: \(error)")
@@ -117,7 +71,6 @@ final class DataStore: ObservableObject {
     private func saveLibrary() {
         let payload = LibraryPayload(
             audiobooks: audiobooks,
-            voiceProfiles: voiceProfiles,
             settings: settings
         )
         let libraryURL = Persistence.libraryJSONPath
@@ -147,7 +100,6 @@ final class DataStore: ObservableObject {
                 at: Persistence.audioCacheDirectory.appendingPathComponent("chapters", isDirectory: true),
                 withIntermediateDirectories: true
             )
-            try fileManager.createDirectory(at: voiceProfilesDirectory(), withIntermediateDirectories: true)
         } catch {
             print("Failed to create persistence directories: \(error)")
         }
@@ -156,6 +108,5 @@ final class DataStore: ObservableObject {
 
 private struct LibraryPayload: Codable, Hashable, Sendable {
     let audiobooks: [Audiobook]
-    let voiceProfiles: [VoiceProfile]
     let settings: AppSettings
 }

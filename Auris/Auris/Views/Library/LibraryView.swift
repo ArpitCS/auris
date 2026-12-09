@@ -171,10 +171,19 @@ struct LibraryView: View {
             LazyVGrid(columns: columns, alignment: .leading, spacing: AurisSpacing.xxl) {
                 AddVolumeCard(action: onSelectNewProject)
 
+                if filteredAndSortedBooks.isEmpty {
+                    Text("No books match \u{201C}\(searchText)\u{201D}.")
+                        .font(AurisFonts.body)
+                        .foregroundStyle(AurisColors.textSecondary)
+                }
+
                 ForEach(filteredAndSortedBooks) { book in
                 BookCard(book: book) {
                     onSelectBook(book)
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(book.title) by \(book.author)")
+                .accessibilityAddTraits(.isButton)
                 .contextMenu {
                     Button("Open") {
                         onSelectBook(book)
@@ -225,45 +234,23 @@ struct LibraryView: View {
     }
 
     private func generateAllChapters(for book: Audiobook) {
-        guard let voiceURL = resolveVoiceProfileURL(for: book) else {
-            ToastManager.shared.showToast(message: "No voice profile selected. Set one in Settings or assign a profile to this book.", style: .error)
-            return
-        }
-
         let chaptersToGenerate = book.chapters.filter {
             !($0.generationStatus == .completed && $0.audioFileURL != nil)
         }
 
         if !chaptersToGenerate.isEmpty {
-            generationQueue.enqueueChapters(chaptersToGenerate, of: book, voiceProfileURL: voiceURL)
+            generationQueue.enqueueChapters(chaptersToGenerate, of: book, voiceID: voiceID(for: book))
         }
 
         showGenerationProgressSheetFor = book
     }
 
-    private func resolveVoiceProfileURL(for audiobook: Audiobook) -> URL? {
-        let profileID = audiobook.voiceProfileID ?? dataStore.settings.defaultVoiceProfileID
-        guard let profileID else { return nil }
-        return dataStore.voiceProfiles.first(where: { $0.id == profileID })?.referenceAudioURL
+    private func voiceID(for audiobook: Audiobook) -> String {
+        audiobook.voiceID ?? dataStore.settings.voiceID
     }
 
     private func exportAudiobook(_ book: Audiobook) {
-        let panel = NSSavePanel()
-        panel.prompt = "Export"
-        panel.nameFieldStringValue = book.title
-        panel.allowedContentTypes = [.zip, .init("com.apple.m4b-audio") ?? .audio]
-        
-        if panel.runModal() == .OK, let url = panel.url {
-            let format: ExportFormat = url.pathExtension.lowercased() == "zip" ? .zip : .m4b
-            Task {
-                do {
-                    try await ExportService.shared.export(audiobook: book, to: url, format: format)
-                    ToastManager.shared.showToast(message: "Export completed successfully.", style: .success)
-                } catch {
-                    ToastManager.shared.showToast(message: "Export failed: \(error.localizedDescription)", style: .error)
-                }
-            }
-        }
+        ExportService.shared.presentExportPanel(for: book)
     }
 }
 
@@ -378,9 +365,19 @@ private struct BookCard: View {
             RoundedRectangle(cornerRadius: AurisRadius.subtle)
                 .fill(Color(hex: book.coverColor).opacity(0.85))
                 .overlay {
-                    Image(systemName: "book.closed")
-                        .font(.system(size: 24, weight: .regular))
-                        .foregroundStyle(AurisColors.surface.opacity(0.9))
+                    VStack(spacing: AurisSpacing.sm) {
+                        Text(book.title)
+                            .font(AurisFonts.headingSerif)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(4)
+                            .minimumScaleFactor(0.6)
+                        Rectangle().frame(width: 36, height: 1)
+                        Text(book.author)
+                            .font(AurisFonts.caption)
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(Color.white.opacity(0.9))
+                    .padding(AurisSpacing.md)
                 }
         }
     }

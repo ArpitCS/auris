@@ -280,7 +280,7 @@ struct EditBookView: View {
             coverImageURL: coverImageURL,
             sourceFileURL: book.sourceFileURL,
             chapters: book.chapters,
-            voiceProfileID: book.voiceProfileID,
+            voiceID: book.voiceID,
             createdAt: book.createdAt,
             lastOpenedAt: book.lastOpenedAt
         )
@@ -303,7 +303,7 @@ private enum BindingColor: CaseIterable {
         case .navy: return "#1B2A4A"
         case .forestGreen: return "#1E3B2F"
         case .burntOrange: return "#8B3A1C"
-        case .royalBlue: return "#1A3A6B"
+        case .royalBlue: return "#4B2E6B"
         }
     }
 

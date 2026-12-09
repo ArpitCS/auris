@@ -19,7 +19,7 @@ enum AppRoute: Hashable {
     case library
     case newProject
     case activeReader(audiobookID: UUID)
-    case voiceLab
+    case voices
 }
 
 struct AppShell: View {
@@ -29,6 +29,8 @@ struct AppShell: View {
     @StateObject private var router = AppRouter()
     @EnvironmentObject var dataStore: DataStore
     @EnvironmentObject var alertManager: AlertManager
+    @ObservedObject private var generationQueue = GenerationQueue.shared
+    @State private var showResumePrompt = false
     @StateObject private var toastManager = ToastManager.shared
     @AppStorage("auris.darkModeEnabled") private var darkModeEnabled = false
     @State private var showSettingsSheet = false
@@ -54,6 +56,11 @@ struct AppShell: View {
             detailView
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(AurisColors.background)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    MiniPlayerView(hiddenForBookID: readerBookID) { bookID in
+                        router.openActiveReader(audiobookID: bookID)
+                    }
+                }
                 .overlay(alignment: .top) {
                     if let toast = toastManager.currentToast {
                         ToastView(toast: toast, onDismiss: {
@@ -67,6 +74,9 @@ struct AppShell: View {
         }
         .frame(minWidth: minimumWindowWidth, minHeight: minimumWindowHeight)
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                BackgroundActivityIndicator()
+            }
             ToolbarItem(placement: .confirmationAction) {
                 Button {
                     darkModeEnabled.toggle()
@@ -110,8 +120,15 @@ struct AppShell: View {
                 }
             )
         }
+        .alert("Resume Audio Generation?", isPresented: $showResumePrompt) {
+            Button("Resume") { generationQueue.resumeInterrupted() }
+            Button("Discard", role: .destructive) { generationQueue.discardInterrupted() }
+        } message: {
+            Text("Auris quit while \(generationQueue.interruptedJobs.count) chapter(s) were still being generated. Chapters that finished are kept.")
+        }
         .onAppear {
             applyAppearance()
+            if !generationQueue.interruptedJobs.isEmpty { showResumePrompt = true }
         }
         .onChange(of: darkModeEnabled) { _, _ in
             applyAppearance()
@@ -148,9 +165,15 @@ struct AppShell: View {
                     subtitle: "This audiobook is no longer in your library."
                 )
             }
-        case .voiceLab:
-            VoiceLabView()
+        case .voices:
+            VoicesView()
         }
+    }
+
+    /// The book whose full reader is on screen; the mini player hides itself there.
+    private var readerBookID: UUID? {
+        if case .activeReader(let id) = router.selectedRoute { return id }
+        return nil
     }
 
     private var settingsSheet: some View {
