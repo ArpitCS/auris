@@ -233,8 +233,22 @@ struct NewProjectView: View {
         panel.allowedContentTypes = supportedTypes
         panel.prompt = "Choose"
 
-        if panel.runModal() == .OK {
-            selectedFileURL = panel.url
+        if panel.runModal() == .OK, let url = panel.url {
+            selectedFileURL = url
+            prefillMetadata(from: url)
+        }
+    }
+
+    /// Fills in the title and author from the file when those fields are still empty.
+    private func prefillMetadata(from url: URL) {
+        Task {
+            let metadata = await Task.detached { BookImporter().metadata(from: url) }.value
+            if titleText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let title = metadata.title {
+                titleText = title
+            }
+            if authorText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let author = metadata.author {
+                authorText = author
+            }
         }
     }
 
@@ -262,10 +276,15 @@ struct NewProjectView: View {
 
         Task {
             do {
-                let importer = BookImporter()
-                let splitter = ChapterSplitter()
-                let importedText = try importer.importText(from: manuscriptURL)
-                var chapters = splitter.splitIntoChapters(text: importedText, title: trimmedTitle)
+                // Parsing and chapter detection can take a moment for long books; keep them off the main thread.
+                var chapters = try await Task.detached { () -> [Chapter] in
+                    let imported = try BookImporter().importBook(from: manuscriptURL)
+                    let splitter = ChapterSplitter()
+                    if let importedChapters = imported.chapters {
+                        return splitter.chapters(from: importedChapters)
+                    }
+                    return splitter.splitIntoChapters(text: imported.text, title: trimmedTitle)
+                }.value
 
                 let bookID = UUID()
                 let now = Date()

@@ -1,21 +1,26 @@
 import Foundation
 
-struct ChapterSplitter {
+nonisolated struct ChapterSplitter {
     func splitIntoChapters(text: String, title: String) -> [Chapter] {
         let normalized = normalize(text)
 
         let structural = splitUsingStructuralMarkers(normalized)
         if structural.count >= 2 {
-            return makeChapters(from: structural)
+            return makeChapters(from: trimmingEnding(structural))
         }
 
         let heuristic = splitUsingBlankLineTitleHeuristic(normalized)
         if heuristic.count >= 2 {
-            return makeChapters(from: heuristic)
+            return makeChapters(from: trimmingEnding(heuristic))
         }
 
         let fallback = splitUsingFixedLength(normalized, targetWordsPerChunk: 3000)
-        return makeChapters(from: fallback)
+        return makeChapters(from: trimmingEnding(fallback))
+    }
+
+    /// Builds chapters from pre-divided content (e.g. an EPUB's table of contents).
+    func chapters(from imported: [ImportedChapter]) -> [Chapter] {
+        makeChapters(from: trimmingEnding(imported.map { ChapterChunk(title: $0.title, rawText: $0.text) }))
     }
 
     func estimatedDuration(for text: String, wordsPerMinute: Int = 150) -> Double {
@@ -139,6 +144,37 @@ struct ChapterSplitter {
         }
 
         return chunks
+    }
+
+    /// Cuts end-of-book material (after "THE END", or trailing ALL-CAPS imprint lines) from the last chapter.
+    private func trimmingEnding(_ chunks: [ChapterChunk]) -> [ChapterChunk] {
+        guard let last = chunks.last else { return chunks }
+
+        var paragraphs = last.rawText.components(separatedBy: "\n\n")
+
+        if let endIndex = paragraphs.lastIndex(where: { paragraph in
+            let trimmed = paragraph.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: ".*- "))
+            return trimmed.caseInsensitiveCompare("the end") == .orderedSame || trimmed.caseInsensitiveCompare("finis") == .orderedSame
+        }), endIndex >= paragraphs.count - 6 {
+            paragraphs.removeSubrange(endIndex...)
+        }
+
+        while let tail = paragraphs.last {
+            let letters = tail.filter(\.isLetter)
+            let isShout = !letters.isEmpty && letters == letters.uppercased() && letters.count < 160
+            if tail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isShout {
+                paragraphs.removeLast()
+            } else {
+                break
+            }
+        }
+
+        var result = chunks
+        result[result.count - 1] = ChapterChunk(
+            title: last.title,
+            rawText: paragraphs.joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+        return result
     }
 
     private func makeChapters(from chunks: [ChapterChunk]) -> [Chapter] {
@@ -288,8 +324,7 @@ struct ChapterSplitter {
     }
 
     private func cleanTitle(_ raw: String) -> String {
-        raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        ChapterTitle.normalize(raw)
     }
 
     private func normalize(_ text: String) -> String {
@@ -314,12 +349,12 @@ struct ChapterSplitter {
     }
 }
 
-private struct ChapterChunk {
+nonisolated private struct ChapterChunk {
     let title: String
     let rawText: String
 }
 
-private struct HeadingBoundary {
+nonisolated private struct HeadingBoundary {
     let start: String.Index
     let bodyStart: String.Index
     let title: String

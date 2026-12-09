@@ -36,7 +36,15 @@ Auris/
     GenerationQueue.swift    # serial queue; cancel removes jobs, failures keep errorMessage + toast; run IDs guard shared state
     DataStore.swift          # library.json (audiobooks + settings), atomic writes
     Persistence.swift        # Application Support/Auris/{library.json, AudioCache/, Models/}
-    BookImporter / ChapterSplitter / AudioPlayerService / ExportService / ToastManager / AlertManager
+    BookImporter.swift       # entry point: importBook(from:) -> ImportedBook; metadata(from:) for form prefill; nonisolated
+    Import/ZipArchive.swift  # in-process ZIP reader (Compression framework); no shelling out to unzip
+    Import/XMLTree.swift     # small XML DOM + HTML named-entity fixup for XHTML
+    Import/XHTMLBlockExtractor.swift # XHTML -> paragraph/heading blocks with anchors; skips figures, captions, page numbers, noterefs, Gutenberg boilerplate
+    Import/EPUBReader.swift  # container -> OPF -> spine; chapters from nav/NCX anchors; falls back to flat text if no usable TOC
+    Import/ChapterTitle.swift# title normalisation ("CHAPTER II." / "IV" -> "Chapter II"), front/back-matter detection
+    Import/TextCleaners.swift# GutenbergCleaner (licence, [Illustration], _italics_), PageTextCleaner (PDF headers/page numbers), LeadingCapsFixer
+    ChapterSplitter.swift    # heuristic splitting for txt/pdf/fallback; trims "THE END"/imprint from the last chapter
+    AudioPlayerService / ExportService / ToastManager / AlertManager
   Views/                     # AppShell, Sidebar, Library, NewProject, ActiveReader, Voices (preset picker + preview), Settings, Generation, Onboarding
   DesignSystem/AurisTheme.swift
 ```
@@ -57,20 +65,26 @@ Pipeline: Onboarding/Settings -> `TTSEngine.downloadAndLoadModel` -> `KokoroMode
 
 ## Open issues (found by code reading; verify before fixing)
 1. **GUI never run after migration.** First task: launch, go through onboarding, download, preview a voice, import a short .txt, generate a chapter, play it, relaunch and confirm persistence.
-2. `ENABLE_USER_SELECTED_FILES = readonly` but export uses `NSSavePanel` to write; needs read-write or exports fail in the sandbox. `ExportService` and `BookImporter` shell out to `/usr/bin/zip` and `/usr/bin/unzip`, which may fail sandboxed; prefer in-process alternatives.
+2. `ENABLE_USER_SELECTED_FILES = readonly` but export uses `NSSavePanel` to write; needs read-write or exports fail in the sandbox. `ExportService` shells out to `/usr/bin/zip`, which may fail sandboxed; replace with an in-process writer. (Import no longer shells out.)
 3. `Audiobook.sourceFileURL` has no security-scoped bookmark, so the source file is unreachable after relaunch.
 4. `chapter.audioFileURL` stores absolute URLs; container paths can change. Store paths relative to `Persistence.audioCacheDirectory`. Existing `.wav` entries from the F5 era will still play but are never regenerated automatically.
 5. Models are immutable structs rebuilt field by field in ~6 places (GenerationQueue, DataStore, SettingsView, NewProjectView, EditBookView). Prefer `var` fields and mutation.
 6. `ExportService`: m4b is the `.m4a` type under an `.m4b` name, no chapter markers/cover; uses bare `NSError`. Zip export copies `.m4a` now (was `.wav`).
 7. `AudioPlayerService`: `preloadedPlayerItem` unused, `duration` is 0 until the item loads, URL equality via asset URL can mismatch.
-8. `BookImporter`: regex-based EPUB parsing is fragile (attribute order, `../` hrefs, URL-encoded hrefs); TXT only decodes UTF-8.
+8. Importer gaps: no EPUB cover extraction yet; PDF outline/bookmarks unused; DRM-protected EPUBs are unsupported; only two real-world EPUB layouts tested; chapter titles are not announced in the audio (the narration starts at the body text).
 9. Duplicated `exportAudiobook` in `LibraryView` and `ActiveReaderView`; unused `ContentView.swift`.
 10. Text cleanup is minimal (whitespace, hyphenation). No abbreviation/number expansion or pronunciation dictionary yet; "Dr.", "p.m." and numerals depend on the library's G2P.
 11. Model install has no pause/resume across relaunch beyond per-file skipping; a multi-hundred-MB single file restarts if interrupted.
 12. Settings still contains a stale `modelVersion` field (unused now) and the sidebar/views have not been design-polished.
 
+## Test fixtures
+`~/Developer/iOS/Auris-TestBooks/` (outside the repo, public domain; do not commit): `pride-and-prejudice-gutenberg.txt`, `pride-and-prejudice-gutenberg.epub` (no images; chapters packed several per file; NCX labels have captions glued to titles; boilerplate inside the content files), `pride-and-prejudice-standardebooks.epub` (EPUB3, one file per chapter, nav in `toc.xhtml`).
+Importer results (2026-12-09, headless harness, ~0.15 s each): all three give **61 chapters**, 121.5k-121.7k words, titles `Chapter I`..`Chapter LXI`, no Gutenberg licence or `[Illustration]` text, and the Gutenberg txt and epub agree chapter by chapter. Before the rewrite both EPUBs failed outright and the txt lost chapter I.
+A PDF built from the txt via `cupsfilter` imports without losing words. PDF chapter detection is heuristic only (the PDF outline is not used yet); scanned PDFs have no text and raise `pdfTextExtractionFailed`.
+Harness approach: copy `Services/Import/*`, `BookImporter.swift`, `ChapterSplitter.swift`, `Models/Chapter.swift` into a scratch dir, `swiftc -default-isolation MainActor`, and run `importBook` + `chapters(from:)`/`splitIntoChapters` on each fixture.
+
 ## Roadmap (v1 scope)
-Must: robust EPUB import; chapter editor (merge/split/skip front matter); text cleanup; crash-safe resume of generation; playback polish (sleep timer, resume position, Now Playing/media keys); m4b export with chapter markers, cover, metadata; sandbox-safe file access.
+Must: (EPUB import done) chapter editor (merge/split/skip front matter); text cleanup; crash-safe resume of generation; playback polish (sleep timer, resume position, Now Playing/media keys); m4b export with chapter markers, cover, metadata; sandbox-safe file access.
 Should: pronunciation dictionary, per-chapter regeneration, storage manager, Shortcuts/App Intents, drag-and-drop import, per-book voice override UI.
 Later: multi-voice (narrator vs dialogue), streaming playback while generating, other languages, voice cloning.
 UI: current style is fine; polish empty/loading/error states, generation sheet (time remaining, retry per chapter, show `GenerationJob.errorMessage`), onboarding copy, VoiceOver labels and keyboard navigation.
