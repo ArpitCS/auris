@@ -19,3 +19,21 @@ struct Audiobook: Codable, Identifiable, Hashable {
         }
     }
 }
+
+extension Audiobook {
+    /// A copy whose cover and chapter audio paths point into the current app data folder.
+    func rebasingPaths() -> Audiobook {
+        Audiobook(
+            id: id,
+            title: title,
+            author: author,
+            coverColor: coverColor,
+            coverImageURL: coverImageURL.map(Persistence.rebased),
+            sourceFileURL: sourceFileURL,
+            chapters: chapters.map { $0.rebasingPaths() },
+            voiceID: voiceID,
+            createdAt: createdAt,
+            lastOpenedAt: lastOpenedAt
+        )
+    }
+}

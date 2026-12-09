@@ -60,7 +60,7 @@ final class DataStore: ObservableObject {
         do {
             let data = try Data(contentsOf: libraryURL)
             let decoded = try JSONDecoder().decode(LibraryPayload.self, from: data)
-            audiobooks = decoded.audiobooks
+            audiobooks = decoded.audiobooks.map { $0.rebasingPaths() }
             settings = decoded.settings
         } catch {
             print("Failed to load library.json: \(error)")

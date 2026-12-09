@@ -44,7 +44,10 @@ Auris/
     Import/ChapterTitle.swift# title normalisation ("CHAPTER II." / "IV" -> "Chapter II"), front/back-matter detection
     Import/TextCleaners.swift# GutenbergCleaner (licence, [Illustration], _italics_), PageTextCleaner (PDF headers/page numbers), LeadingCapsFixer
     ChapterSplitter.swift    # heuristic splitting for txt/pdf/fallback; trims "THE END"/imprint from the last chapter
-    AudioPlayerService / ExportService / ToastManager / AlertManager
+    Export/M4BExporter.swift # AVAssetReader/Writer: concatenates chapters, AAC 24 kHz mono, QuickTime chapter track (3GPP text), title/author/album/cover
+    Export/ZipWriter.swift   # in-process stored-method ZIP (CRC32, UTF-8 names); no shelling out to zip
+    ExportService.swift      # NSSavePanel with a format pop-up (.m4b / .zip); runs the export off the main thread
+    AudioPlayerService / ToastManager / AlertManager
   Views/                     # AppShell, Sidebar, Library, NewProject, ActiveReader, Voices (preset picker + preview), Settings, Generation, Onboarding
   DesignSystem/AurisTheme.swift
 ```
@@ -63,19 +66,24 @@ Pipeline: Onboarding/Settings -> `TTSEngine.downloadAndLoadModel` -> `KokoroMode
 - Kokoro limits input to 510 tokens per pass, hence chunking. Peak memory ~475 MB.
 - Not verified: anything through the GUI (onboarding flow, Settings download/delete, Voices preview, Library/Reader generate, playback, export), and behaviour inside the sandbox (network entitlement exists; model path is container-relative).
 
+## Sandbox / persistence (done 2026-12-09)
+- Entitlement `files.user-selected.read-write` (build setting `ENABLE_USER_SELECTED_FILES = readwrite`) so save panels can write.
+- No more `Process` shell-outs anywhere (import uses `ZipArchive`, export uses `ZipWriter`/`M4BExporter`).
+- `Persistence.rebased(_:)` re-roots any stored URL under `.../Application Support/Auris/` onto the current container; `DataStore.loadLibrary` applies it to chapter audio and cover paths, so a moved/reinstalled container does not break playback.
+- `Audiobook.sourceFileURL` is never read after import (chapter text is stored in `library.json`), so no security-scoped bookmark is needed. It is informational only.
+- m4b notes: written with `AVFileType.m4a` into a `.m4b` path (the extension marks it as an audiobook; brand is `mp42`). The chapter text track REQUIRES a complete 3GPP `CMFormatDescription` (display flags, justification, colours, text box, default style, font table); partial descriptions fail with -12712/-12715. Cancellation must be cooperative: set a flag, let the append callbacks finish their inputs, then `cancelWriting()`; cancelling mid-append from another thread segfaults.
+- Verified headlessly: zip passes `unzip -t`, Python `zipfile` and `ditto`; m4b reads back 3 chapters with exact start times, title/artist/album and PNG artwork via AVFoundation; cancel leaves no file. NOT verified: the save-panel UI, Apple Books/Music chapter display, very large books.
+
 ## Open issues (found by code reading; verify before fixing)
-1. **GUI never run after migration.** First task: launch, go through onboarding, download, preview a voice, import a short .txt, generate a chapter, play it, relaunch and confirm persistence.
-2. `ENABLE_USER_SELECTED_FILES = readonly` but export uses `NSSavePanel` to write; needs read-write or exports fail in the sandbox. `ExportService` shells out to `/usr/bin/zip`, which may fail sandboxed; replace with an in-process writer. (Import no longer shells out.)
-3. `Audiobook.sourceFileURL` has no security-scoped bookmark, so the source file is unreachable after relaunch.
-4. `chapter.audioFileURL` stores absolute URLs; container paths can change. Store paths relative to `Persistence.audioCacheDirectory`. Existing `.wav` entries from the F5 era will still play but are never regenerated automatically.
-5. Models are immutable structs rebuilt field by field in ~6 places (GenerationQueue, DataStore, SettingsView, NewProjectView, EditBookView). Prefer `var` fields and mutation.
-6. `ExportService`: m4b is the `.m4a` type under an `.m4b` name, no chapter markers/cover; uses bare `NSError`. Zip export copies `.m4a` now (was `.wav`).
-7. `AudioPlayerService`: `preloadedPlayerItem` unused, `duration` is 0 until the item loads, URL equality via asset URL can mismatch.
-8. Importer gaps: no EPUB cover extraction yet; PDF outline/bookmarks unused; DRM-protected EPUBs are unsupported; only two real-world EPUB layouts tested; chapter titles are not announced in the audio (the narration starts at the body text).
-9. Duplicated `exportAudiobook` in `LibraryView` and `ActiveReaderView`; unused `ContentView.swift`.
-10. Text cleanup is minimal (whitespace, hyphenation). No abbreviation/number expansion or pronunciation dictionary yet; "Dr.", "p.m." and numerals depend on the library's G2P.
-11. Model install has no pause/resume across relaunch beyond per-file skipping; a multi-hundred-MB single file restarts if interrupted.
-12. Settings still contains a stale `modelVersion` field (unused now) and the sidebar/views have not been design-polished.
+1. **GUI never run after migration and import/export changes.** Walk through: onboarding, download, preview a voice, import each fixture, generate a chapter, play, export .m4b and .zip, relaunch and confirm persistence.
+2. Models are immutable structs rebuilt field by field in ~7 places (GenerationQueue, DataStore, SettingsView, NewProjectView, EditBookView, `rebasingPaths`). Prefer `var` fields and mutation.
+3. m4b export: no progress UI (a 16-minute book encodes in ~1 s, so likely unnecessary); books without a custom cover export without artwork (could render the binding-colour cover); no `chpl` (Nero) chapters for non-Apple players; zip is limited to 4 GB (no ZIP64).
+4. `AudioPlayerService`: `preloadedPlayerItem` unused, `duration` is 0 until the item loads, URL equality via asset URL can mismatch; no resume position, sleep timer or Now Playing.
+5. Importer gaps: no EPUB cover extraction; PDF outline unused; DRM EPUBs unsupported; only two real-world EPUB layouts tested; chapter titles are not announced in the audio.
+6. Unused `ContentView.swift`; stale `modelVersion` setting.
+7. Text cleanup before synthesis is minimal (whitespace, hyphenation); no abbreviation/number expansion or pronunciation dictionary.
+8. Model install cannot resume a partially downloaded file across relaunch (per-file skipping only).
+9. Existing `.wav` chapters from the F5 era still play but are never regenerated automatically.
 
 ## Test fixtures
 `~/Developer/iOS/Auris-TestBooks/` (outside the repo, public domain; do not commit): `pride-and-prejudice-gutenberg.txt`, `pride-and-prejudice-gutenberg.epub` (no images; chapters packed several per file; NCX labels have captions glued to titles; boilerplate inside the content files), `pride-and-prejudice-standardebooks.epub` (EPUB3, one file per chapter, nav in `toc.xhtml`).
@@ -84,7 +92,7 @@ A PDF built from the txt via `cupsfilter` imports without losing words. PDF chap
 Harness approach: copy `Services/Import/*`, `BookImporter.swift`, `ChapterSplitter.swift`, `Models/Chapter.swift` into a scratch dir, `swiftc -default-isolation MainActor`, and run `importBook` + `chapters(from:)`/`splitIntoChapters` on each fixture.
 
 ## Roadmap (v1 scope)
-Must: (EPUB import done) chapter editor (merge/split/skip front matter); text cleanup; crash-safe resume of generation; playback polish (sleep timer, resume position, Now Playing/media keys); m4b export with chapter markers, cover, metadata; sandbox-safe file access.
+Must: (EPUB import and sandbox-safe export done) chapter editor (merge/split/skip front matter); text cleanup; crash-safe resume of generation; playback polish (sleep timer, resume position, Now Playing/media keys); m4b export with chapter markers, cover, metadata; sandbox-safe file access.
 Should: pronunciation dictionary, per-chapter regeneration, storage manager, Shortcuts/App Intents, drag-and-drop import, per-book voice override UI.
 Later: multi-voice (narrator vs dialogue), streaming playback while generating, other languages, voice cloning.
 UI: current style is fine; polish empty/loading/error states, generation sheet (time remaining, retry per chapter, show `GenerationJob.errorMessage`), onboarding copy, VoiceOver labels and keyboard navigation.

@@ -241,22 +241,7 @@ struct LibraryView: View {
     }
 
     private func exportAudiobook(_ book: Audiobook) {
-        let panel = NSSavePanel()
-        panel.prompt = "Export"
-        panel.nameFieldStringValue = book.title
-        panel.allowedContentTypes = [.zip, .init("com.apple.m4b-audio") ?? .audio]
-        
-        if panel.runModal() == .OK, let url = panel.url {
-            let format: ExportFormat = url.pathExtension.lowercased() == "zip" ? .zip : .m4b
-            Task {
-                do {
-                    try await ExportService.shared.export(audiobook: book, to: url, format: format)
-                    ToastManager.shared.showToast(message: "Export completed successfully.", style: .success)
-                } catch {
-                    ToastManager.shared.showToast(message: "Export failed: \(error.localizedDescription)", style: .error)
-                }
-            }
-        }
+        ExportService.shared.presentExportPanel(for: book)
     }
 }
 
