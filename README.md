@@ -12,6 +12,7 @@ Free · Private · Runs entirely on-device
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-444?style=flat-square)
 ![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-M1%2B-444?style=flat-square)
 ![SwiftUI](https://img.shields.io/badge/SwiftUI-native-444?style=flat-square)
+[![MIT License](https://img.shields.io/badge/license-MIT-444?style=flat-square)](LICENSE)
 
 [**Download**](https://github.com/ArpitCS/Auris/releases/latest) · [Report an issue](https://github.com/ArpitCS/Auris/issues)
 
@@ -114,7 +115,7 @@ Everything runs on your Mac. The only network access the app needs is the one-ti
 
 ## License
 
-TODO: add a `LICENSE` file and state the license here.
+Released under the [MIT License](LICENSE).
 
 ---
 
