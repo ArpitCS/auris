@@ -39,8 +39,8 @@ final class AudioPlayerService: ObservableObject {
         preloadedPlayerItem = nil
     }
 
-    func play(url: URL) {
-        if playerURL == url {
+    func play(url: URL, startAt: Double = 0, autoplay: Bool = true) {
+        if playerURL == url, startAt == 0, autoplay {
             player?.playImmediately(atRate: playbackRate)
             isPlaying = true
             currentURL = url
@@ -59,8 +59,16 @@ final class AudioPlayerService: ObservableObject {
         currentURL = url
         preloadedPlayerItem = nil
 
-        player.playImmediately(atRate: playbackRate)
-        isPlaying = true
+        if startAt > 0 {
+            player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            currentTime = startAt
+        }
+        if autoplay {
+            player.playImmediately(atRate: playbackRate)
+            isPlaying = true
+        } else {
+            isPlaying = false
+        }
     }
 
     func pause() {

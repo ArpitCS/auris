@@ -29,6 +29,8 @@ struct AppShell: View {
     @StateObject private var router = AppRouter()
     @EnvironmentObject var dataStore: DataStore
     @EnvironmentObject var alertManager: AlertManager
+    @ObservedObject private var generationQueue = GenerationQueue.shared
+    @State private var showResumePrompt = false
     @StateObject private var toastManager = ToastManager.shared
     @AppStorage("auris.darkModeEnabled") private var darkModeEnabled = false
     @State private var showSettingsSheet = false
@@ -110,8 +112,15 @@ struct AppShell: View {
                 }
             )
         }
+        .alert("Resume Audio Generation?", isPresented: $showResumePrompt) {
+            Button("Resume") { generationQueue.resumeInterrupted() }
+            Button("Discard", role: .destructive) { generationQueue.discardInterrupted() }
+        } message: {
+            Text("Auris quit while \(generationQueue.interruptedJobs.count) chapter(s) were still being generated. Chapters that finished are kept.")
+        }
         .onAppear {
             applyAppearance()
+            if !generationQueue.interruptedJobs.isEmpty { showResumePrompt = true }
         }
         .onChange(of: darkModeEnabled) { _, _ in
             applyAppearance()

@@ -34,6 +34,8 @@ Auris/
     TTS/SpeechNormalizer.swift  # runs before chunking: user pronunciations, titles/abbreviations (Mr. -> Mister), numbers, years, currency, %, ordinals, times, symbols
     PronunciationStore.swift    # UserDefaults-backed word -> spoken dictionary (edited in Settings > Pronunciation)
     ChapterEditing.swift        # pure rename/delete/merge/split ops; ChapterEditorView (reader menu > Edit Chapters) applies them and deletes stale audio
+    PlaybackProgressStore.swift # per-book chapter + seconds in UserDefaults; reader saves every 5 s/pause/disappear, restores paused (rewound 3 s)
+    GenerationQueue persists pending jobs to Application Support/Auris/generation-queue.json; on launch AppShell offers Resume/Discard; stray `.UUID.m4a` temp files are purged
     TTS/SpeechChunker.swift  # paragraphs -> sentences -> <=350-char chunks; 0.25 s / 0.7 s pauses; cleans hyphenation and whitespace
     TTS/KokoroVoice.swift    # 27 English preset voices (American + British); default af_heart
     GenerationQueue.swift    # serial queue; cancel removes jobs, failures keep errorMessage + toast; run IDs guard shared state

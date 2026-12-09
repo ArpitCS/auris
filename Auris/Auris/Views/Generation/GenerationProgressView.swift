@@ -144,7 +144,8 @@ struct GenerationProgressView: View {
                     chapterTitle: chapter.title,
                     status: status,
                     progress: progress,
-                    generatingPosition: status == .generating ? generatingPosition : nil
+                    generatingPosition: status == .generating ? generatingPosition : nil,
+                    errorMessage: status == .failed ? queueJob?.errorMessage : nil
                 )
             }
     }
@@ -181,6 +182,18 @@ struct GenerationProgressView: View {
                     .padding(.vertical, 4)
                     .background(row.badgeBackground)
                     .clipShape(Capsule())
+            }
+
+            if row.status == .failed {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(row.errorMessage ?? "Generation failed.")
+                        .font(AurisFonts.small)
+                        .foregroundStyle(AurisColors.destructive)
+                        .lineLimit(3)
+                    Spacer()
+                    Button("Retry") { GenerationQueue.shared.retry(chapterID: row.chapterID) }
+                        .controlSize(.small)
+                }
             }
 
             if row.status == .generating {
@@ -220,6 +233,7 @@ private struct ChapterProgressRowData: Identifiable {
     let status: ChapterGenerationStatus
     let progress: Double
     let generatingPosition: Int?
+    var errorMessage: String? = nil
 
     var id: UUID { chapterID }
 

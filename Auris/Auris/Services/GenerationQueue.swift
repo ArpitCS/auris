@@ -2,7 +2,7 @@ import Combine
 import Foundation
 import os
 
-struct GenerationJob: Identifiable, Hashable {
+struct GenerationJob: Identifiable, Hashable, Codable {
     var id: UUID { chapterID }
     let chapterID: UUID
     let audiobookID: UUID
@@ -20,7 +20,11 @@ struct GenerationJob: Identifiable, Hashable {
 final class GenerationQueue: ObservableObject {
     static let shared = GenerationQueue()
 
-    @Published var queue: [GenerationJob] = []
+    @Published var queue: [GenerationJob] = [] {
+        didSet { persistQueue() }
+    }
+    /// Jobs that were pending when the app last quit; the UI offers to resume or discard them.
+    @Published private(set) var interruptedJobs: [GenerationJob] = []
     @Published var isGenerating = false
     @Published var currentJobProgress: Double = 0
 
@@ -30,7 +34,69 @@ final class GenerationQueue: ObservableObject {
     private var processingRunID: UUID?
     private var currentGeneration: (chapterID: UUID, task: Task<Double, Error>)?
 
-    private init() {}
+    private init() {
+        restoreInterruptedJobs()
+    }
+
+    // MARK: - Crash-safe persistence
+
+    private static var queueFileURL: URL {
+        Persistence.appSupportDirectory.appendingPathComponent("generation-queue.json")
+    }
+
+    private func persistQueue() {
+        let jobs = interruptedJobs + queue.filter { $0.status == .pending || $0.status == .generating }
+        let url = Self.queueFileURL
+        if jobs.isEmpty {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        let stored = jobs.map { job -> GenerationJob in
+            var copy = job
+            copy.status = .pending
+            copy.progress = 0
+            return copy
+        }
+        if let data = try? JSONEncoder().encode(stored) {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    private func restoreInterruptedJobs() {
+        // Half-written renders from a crash are hidden temp files next to the chapter audio.
+        let chaptersDirectory = Persistence.audioCacheDirectory.appendingPathComponent("chapters", isDirectory: true)
+        if let enumerator = FileManager.default.enumerator(at: chaptersDirectory, includingPropertiesForKeys: nil) {
+            for case let url as URL in enumerator where url.lastPathComponent.hasPrefix(".") && url.pathExtension == "m4a" {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+
+        guard let data = try? Data(contentsOf: Self.queueFileURL),
+            let jobs = try? JSONDecoder().decode([GenerationJob].self, from: data)
+        else { return }
+
+        interruptedJobs = jobs.filter { job in
+            guard let book = DataStore.shared.audiobooks.first(where: { $0.id == job.audiobookID }),
+                let chapter = book.chapters.first(where: { $0.id == job.chapterID })
+            else { return false }
+            return chapter.generationStatus != .completed
+        }
+        logger.info("Found \(self.interruptedJobs.count) interrupted generation jobs")
+    }
+
+    func resumeInterrupted() {
+        let jobs = interruptedJobs
+        interruptedJobs = []
+        for job in jobs where !queue.contains(where: { $0.chapterID == job.chapterID }) {
+            queue.append(job)
+        }
+        startProcessingIfNeeded()
+    }
+
+    func discardInterrupted() {
+        interruptedJobs = []
+        persistQueue()
+    }
 
     func enqueueChapters(_ chapters: [Chapter], of audiobook: Audiobook, voiceID: String) {
         for chapter in chapters {
@@ -55,6 +121,15 @@ final class GenerationQueue: ObservableObject {
         }
 
         startProcessingIfNeeded()
+    }
+
+    /// Re-enqueues a failed chapter using the voice it was originally queued with.
+    func retry(chapterID: UUID) {
+        guard let job = queue.first(where: { $0.chapterID == chapterID && $0.status == .failed }),
+            let book = DataStore.shared.audiobooks.first(where: { $0.id == job.audiobookID }),
+            let chapter = book.chapters.first(where: { $0.id == chapterID })
+        else { return }
+        enqueueChapters([chapter], of: book, voiceID: job.voiceID)
     }
 
     func cancelAll() {

@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -16,6 +17,7 @@ struct ActiveReaderView: View {
     @State private var showGenerationProgressSheet = false
     @State private var bookToEdit: Audiobook?
     @State private var showChapterEditor = false
+    @State private var skipNextChapterSave = false
     @State private var bookToDelete: Audiobook?
 
     var body: some View {
@@ -45,6 +47,14 @@ struct ActiveReaderView: View {
                 selectedChapterID = currentAudiobook.chapters.first?.id
             }
             configurePlaybackQueue(currentURL: currentPlayingURL)
+            restorePlaybackPosition()
+        }
+        .onDisappear { savePlaybackPosition() }
+        .onReceive(Timer.publish(every: 5, on: .main, in: .common).autoconnect()) { _ in
+            if audioPlayer.isPlaying { savePlaybackPosition() }
+        }
+        .onChange(of: audioPlayer.isPlaying) { _, playing in
+            if !playing { savePlaybackPosition() }
         }
         .onChange(of: currentAudiobook.chapters) { _, _ in
             configurePlaybackQueue(currentURL: currentPlayingURL)
@@ -56,6 +66,11 @@ struct ActiveReaderView: View {
 
             activeChapterID = chapter.id
             selectedChapterID = chapter.id
+            if skipNextChapterSave {
+                skipNextChapterSave = false
+            } else {
+                PlaybackProgressStore.save(bookID: currentAudiobook.id, chapterID: chapter.id, seconds: 0)
+            }
         }
         .sheet(isPresented: $showGenerationProgressSheet) {
             GenerationProgressView(
@@ -605,6 +620,32 @@ struct ActiveReaderView: View {
 
     private func voiceID(for audiobook: Audiobook) -> String {
         audiobook.voiceID ?? dataStore.settings.voiceID
+    }
+
+    private func savePlaybackPosition() {
+        guard let activeChapterID, audioPlayer.currentTime > 0, audioPlayer.playerURL != nil else { return }
+        PlaybackProgressStore.save(bookID: currentAudiobook.id, chapterID: activeChapterID, seconds: audioPlayer.currentTime)
+    }
+
+    /// Re-opens the chapter the listener left off in, paused at the saved position.
+    private func restorePlaybackPosition() {
+        guard audioPlayer.playerURL == nil,
+            let saved = PlaybackProgressStore.load(bookID: currentAudiobook.id),
+            let chapter = currentAudiobook.chapters.first(where: { $0.id == saved.chapterID }),
+            chapter.generationStatus == .completed,
+            let url = chapter.audioFileURL,
+            FileManager.default.fileExists(atPath: url.path)
+        else { return }
+
+        // Rewind a few seconds so listening resumes with context; ignore positions at the very end.
+        var start = max(saved.seconds - 3, 0)
+        if let duration = chapter.durationSeconds, start >= duration - 2 { start = 0 }
+
+        selectedChapterID = chapter.id
+        activeChapterID = chapter.id
+        configurePlaybackQueue(currentURL: url)
+        skipNextChapterSave = audioPlayer.currentURL != url
+        audioPlayer.play(url: url, startAt: start, autoplay: false)
     }
 
     private func configurePlaybackQueue(currentURL: URL?) {
