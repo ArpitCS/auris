@@ -112,6 +112,7 @@ final class TTSEngine: ObservableObject {
                 text: text,
                 voiceID: voiceID,
                 outputURL: outputURL,
+                pronunciations: PronunciationStore.load(),
                 progress: progressHandler
             )
         } catch is CancellationError {

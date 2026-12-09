@@ -6,6 +6,7 @@ struct SettingsView: View {
     enum Tab: Hashable {
         case general
         case model
+        case pronunciation
         case storage
         case about
     }
@@ -43,6 +44,12 @@ struct SettingsView: View {
                         Label("Model", systemImage: "cpu")
                     }
                     .tag(Tab.model)
+
+                pronunciationTab
+                    .tabItem {
+                        Label("Pronunciation", systemImage: "text.bubble")
+                    }
+                    .tag(Tab.pronunciation)
 
                 storageTab
                     .tabItem {
@@ -246,6 +253,10 @@ struct SettingsView: View {
             }
             .padding(AurisSpacing.xl)
         }
+    }
+
+    private var pronunciationTab: some View {
+        PronunciationEditor()
     }
 
     private var storageTab: some View {

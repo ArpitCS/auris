@@ -15,6 +15,7 @@ struct ActiveReaderView: View {
     @State private var shuffleEnabled = false
     @State private var showGenerationProgressSheet = false
     @State private var bookToEdit: Audiobook?
+    @State private var showChapterEditor = false
     @State private var bookToDelete: Audiobook?
 
     var body: some View {
@@ -64,6 +65,10 @@ struct ActiveReaderView: View {
                 }
             )
         }
+        .sheet(isPresented: $showChapterEditor) {
+            ChapterEditorView(audiobookID: currentAudiobook.id) { showChapterEditor = false }
+                .environmentObject(dataStore)
+        }
         .sheet(item: $bookToEdit) { book in
             EditBookView(book: book, onCancel: {
                 bookToEdit = nil
@@ -94,6 +99,9 @@ struct ActiveReaderView: View {
                     }
                     Button("Edit Details") {
                         bookToEdit = currentAudiobook
+                    }
+                    Button("Edit Chapters...") {
+                        showChapterEditor = true
                     }
                     Button("Export Audiobook...") {
                         exportAudiobook(currentAudiobook)

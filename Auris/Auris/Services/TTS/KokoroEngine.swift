@@ -57,12 +57,13 @@ actor KokoroEngine {
         text: String,
         voiceID: String,
         outputURL: URL,
+        pronunciations: [String: String] = [:],
         progress: @escaping @Sendable (Double) -> Void
     ) async throws -> Double {
         try await load()
         guard let model else { throw KokoroEngineError.modelNotInstalled }
 
-        let chunks = chunker.chunks(from: text)
+        let chunks = chunker.chunks(from: SpeechNormalizer(pronunciations: pronunciations).normalize(text))
         guard !chunks.isEmpty else { throw KokoroEngineError.nothingToSpeak }
 
         let directory = outputURL.deletingLastPathComponent()

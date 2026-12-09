@@ -31,6 +31,9 @@ Auris/
     TTSEngine.swift          # @MainActor ObservableObject facade: install state, download+load, generateAudio, previewURL, deleteModel
     TTS/KokoroModelStore.swift  # downloads from huggingface.co with byte progress, verifies sizes, writes install.json; nonisolated
     TTS/KokoroEngine.swift   # actor: loads KokoroModel, renders chunked text to a temp .m4a, then atomically moves it into place
+    TTS/SpeechNormalizer.swift  # runs before chunking: user pronunciations, titles/abbreviations (Mr. -> Mister), numbers, years, currency, %, ordinals, times, symbols
+    PronunciationStore.swift    # UserDefaults-backed word -> spoken dictionary (edited in Settings > Pronunciation)
+    ChapterEditing.swift        # pure rename/delete/merge/split ops; ChapterEditorView (reader menu > Edit Chapters) applies them and deletes stale audio
     TTS/SpeechChunker.swift  # paragraphs -> sentences -> <=350-char chunks; 0.25 s / 0.7 s pauses; cleans hyphenation and whitespace
     TTS/KokoroVoice.swift    # 27 English preset voices (American + British); default af_heart
     GenerationQueue.swift    # serial queue; cancel removes jobs, failures keep errorMessage + toast; run IDs guard shared state
