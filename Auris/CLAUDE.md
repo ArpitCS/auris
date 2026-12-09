@@ -5,7 +5,7 @@ Auris: a native macOS app (SwiftUI) that turns books (.txt, .epub, .pdf) into au
 
 Status: **mid-rewrite on branch `kokoro-migration` (uncommitted).** The speech pipeline was rebuilt around Kokoro and verified headlessly (download, install verification, chunked render, cancel). The migrated app has **not yet been run through the GUI**. Remaining work is listed under "Open issues".
 
-Bundle ID `com.arpit.Auris`. macOS deployment target 26.4. Swift 5 language mode, **default main-actor isolation is on**: pure helper types must be marked `nonisolated` (see `SpeechChunker`, `KokoroModelStore`). No tests exist yet.
+Bundle ID `com.arpit.Auris`. macOS deployment target 14.0 (MLX needs Apple Silicon; not runtime-tested on 14 yet). Swift 5 language mode, **default main-actor isolation is on**: pure helper types must be marked `nonisolated` (see `SpeechChunker`, `KokoroModelStore`). No tests exist yet.
 
 ## Decisions (agreed with Arpit)
 - **No voice cloning in v1.** Preset Kokoro voices only. Cloning may return later as an optional "Custom Voice" download (candidate: Qwen3-TTS via mlx-audio-swift).
@@ -114,3 +114,7 @@ UI: current style is fine; polish empty/loading/error states, generation sheet (
 
 ## Done means
 Builds with `xcodebuild` and no new warnings, and the change was verified by actually running it. For pipeline work: a real model download, a generated chapter that plays back, and a clean relaunch with persistence intact.
+
+
+## Website (`../Auris-Web/`)
+Next.js 16 (Cache Components on), Tailwind v4, Vercel Analytics. Static marketing/download/support site; see `Auris-Web/README.md` (repo root, sibling of `Auris/`). Read `Auris-Web/node_modules/next/dist/docs/` before changing Next APIs (this Next version differs from older docs). All CTAs go to `/download`; the button hits `/api/download`, which counts the download server-side and 302s to `DOWNLOAD_URL`. App is not notarized, so the Download page documents the Gatekeeper "Open Anyway" step. Screenshots in `Auris-Web/public/screenshots/` are current themed dark/light pairs.
