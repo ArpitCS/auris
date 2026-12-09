@@ -225,26 +225,19 @@ struct LibraryView: View {
     }
 
     private func generateAllChapters(for book: Audiobook) {
-        guard let voiceURL = resolveVoiceProfileURL(for: book) else {
-            ToastManager.shared.showToast(message: "No voice profile selected. Set one in Settings or assign a profile to this book.", style: .error)
-            return
-        }
-
         let chaptersToGenerate = book.chapters.filter {
             !($0.generationStatus == .completed && $0.audioFileURL != nil)
         }
 
         if !chaptersToGenerate.isEmpty {
-            generationQueue.enqueueChapters(chaptersToGenerate, of: book, voiceProfileURL: voiceURL)
+            generationQueue.enqueueChapters(chaptersToGenerate, of: book, voiceID: voiceID(for: book))
         }
 
         showGenerationProgressSheetFor = book
     }
 
-    private func resolveVoiceProfileURL(for audiobook: Audiobook) -> URL? {
-        let profileID = audiobook.voiceProfileID ?? dataStore.settings.defaultVoiceProfileID
-        guard let profileID else { return nil }
-        return dataStore.voiceProfiles.first(where: { $0.id == profileID })?.referenceAudioURL
+    private func voiceID(for audiobook: Audiobook) -> String {
+        audiobook.voiceID ?? dataStore.settings.voiceID
     }
 
     private func exportAudiobook(_ book: Audiobook) {

@@ -1,6 +1,6 @@
 import Foundation
 
-enum Persistence {
+nonisolated enum Persistence {
     static var appSupportDirectory: URL {
         let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         return root.appendingPathComponent("Auris", isDirectory: true)
@@ -12,5 +12,9 @@ enum Persistence {
 
     static var audioCacheDirectory: URL {
         appSupportDirectory.appendingPathComponent("AudioCache", isDirectory: true)
+    }
+
+    static var modelsDirectory: URL {
+        appSupportDirectory.appendingPathComponent("Models", isDirectory: true)
     }
 }

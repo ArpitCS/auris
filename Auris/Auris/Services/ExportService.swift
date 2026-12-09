@@ -34,10 +34,10 @@ final class ExportService {
         var hasAudioFiles = false
         for chapter in audiobook.chapters {
             if chapter.generationStatus == .completed, let audioURL = chapter.audioFileURL, fileManager.fileExists(atPath: audioURL.path) {
-                // Ensure proper three-digit padding for ordering (e.g., 001_ChapterTitle.wav)
+                // Ensure proper three-digit padding for ordering (e.g., 001_ChapterTitle.m4a)
                 let paddedIndex = String(format: "%03d", chapter.index + 1)
                 let safeChapterTitle = chapter.title.replacingOccurrences(of: "/", with: "-")
-                let destName = "\(paddedIndex)_\(safeChapterTitle).wav"
+                let destName = "\(paddedIndex)_\(safeChapterTitle).\(audioURL.pathExtension)"
                 let destPath = bookDir.appendingPathComponent(destName)
                 
                 try fileManager.copyItem(at: audioURL, to: destPath)

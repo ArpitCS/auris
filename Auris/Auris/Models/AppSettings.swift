@@ -18,44 +18,44 @@ enum ReadingFontSizePreference: String, Codable, CaseIterable, Hashable {
 }
 
 struct AppSettings: Codable, Identifiable, Hashable {
-    let defaultVoiceProfileID: UUID?
     let defaultBindingColor: String
     let modelVersion: String?
     let readingFontSizePreference: ReadingFontSizePreference
     let openAtLoginEnabled: Bool
+    let voiceID: String
 
     var id: String {
         "app-settings"
     }
 
     init(
-        defaultVoiceProfileID: UUID?,
         defaultBindingColor: String,
         modelVersion: String?,
         readingFontSizePreference: ReadingFontSizePreference,
-        openAtLoginEnabled: Bool
+        openAtLoginEnabled: Bool,
+        voiceID: String = KokoroVoice.defaultID
     ) {
-        self.defaultVoiceProfileID = defaultVoiceProfileID
         self.defaultBindingColor = defaultBindingColor
         self.modelVersion = modelVersion
         self.readingFontSizePreference = readingFontSizePreference
         self.openAtLoginEnabled = openAtLoginEnabled
+        self.voiceID = voiceID
     }
 
     private enum CodingKeys: String, CodingKey {
-        case defaultVoiceProfileID
         case defaultBindingColor
         case modelVersion
         case readingFontSizePreference
         case openAtLoginEnabled
+        case voiceID
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        defaultVoiceProfileID = try container.decodeIfPresent(UUID.self, forKey: .defaultVoiceProfileID)
         defaultBindingColor = try container.decode(String.self, forKey: .defaultBindingColor)
         modelVersion = try container.decodeIfPresent(String.self, forKey: .modelVersion)
         readingFontSizePreference = try container.decodeIfPresent(ReadingFontSizePreference.self, forKey: .readingFontSizePreference) ?? .medium
         openAtLoginEnabled = try container.decodeIfPresent(Bool.self, forKey: .openAtLoginEnabled) ?? false
+        voiceID = try container.decodeIfPresent(String.self, forKey: .voiceID) ?? KokoroVoice.defaultID
     }
 }

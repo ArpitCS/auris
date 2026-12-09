@@ -8,7 +8,8 @@ struct Audiobook: Codable, Identifiable, Hashable {
     let coverImageURL: URL?
     let sourceFileURL: URL
     let chapters: [Chapter]
-    let voiceProfileID: UUID?
+    /// Kokoro voice id for this book; `nil` means use the default voice from Settings.
+    let voiceID: String?
     let createdAt: Date
     let lastOpenedAt: Date?
 

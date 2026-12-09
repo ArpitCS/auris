@@ -10,7 +10,7 @@ struct ModelDownloadView: View {
     let onSkip: () -> Void
     let onCompleted: () -> Void
 
-    private let estimatedModelSizeMB = 900
+    private let estimatedModelSizeMB = TTSEngine.approximateDownloadMB
 
     var body: some View {
         ZStack {
@@ -28,7 +28,7 @@ struct ModelDownloadView: View {
                         .tracking(AurisFonts.headingSerifTracking)
                         .foregroundStyle(AurisColors.textPrimary)
 
-                    Text("F5-TTS runs entirely on-device. Download once (~\(estimatedModelSizeMB) MB), keep your voice data private, and generate speech without sending content to a server.")
+                    Text("Auris narrates with Kokoro, which runs entirely on your Mac. Download it once (~\(estimatedModelSizeMB) MB) and your books never leave your device.")
                         .font(AurisFonts.body)
                         .foregroundStyle(AurisColors.textSecondary)
                         .multilineTextAlignment(.center)

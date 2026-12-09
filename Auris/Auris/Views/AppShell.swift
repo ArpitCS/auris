@@ -19,7 +19,7 @@ enum AppRoute: Hashable {
     case library
     case newProject
     case activeReader(audiobookID: UUID)
-    case voiceLab
+    case voices
 }
 
 struct AppShell: View {
@@ -148,8 +148,8 @@ struct AppShell: View {
                     subtitle: "This audiobook is no longer in your library."
                 )
             }
-        case .voiceLab:
-            VoiceLabView()
+        case .voices:
+            VoicesView()
         }
     }
 

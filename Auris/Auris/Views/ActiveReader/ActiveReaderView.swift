@@ -572,26 +572,20 @@ struct ActiveReaderView: View {
     }
 
     private func enqueueChapter(_ chapter: Chapter) {
-        guard let voiceURL = resolveVoiceProfileURL(for: currentAudiobook) else {
-            ToastManager.shared.showToast(message: "No voice profile selected. Set one in Settings or assign a profile to this book.", style: .error)
-            return
-        }
-
-        generationQueue.enqueueChapters([chapter], of: currentAudiobook, voiceProfileURL: voiceURL)
+        generationQueue.enqueueChapters([chapter], of: currentAudiobook, voiceID: voiceID(for: currentAudiobook))
     }
 
     private func generateAllChapters() {
-        guard let voiceURL = resolveVoiceProfileURL(for: currentAudiobook) else {
-            ToastManager.shared.showToast(message: "No voice profile selected. Set one in Settings or assign a profile to this book.", style: .error)
-            return
-        }
-
         let chaptersToGenerate = currentAudiobook.chapters.filter {
             !($0.generationStatus == .completed && $0.audioFileURL != nil)
         }
 
         if !chaptersToGenerate.isEmpty {
-            generationQueue.enqueueChapters(chaptersToGenerate, of: currentAudiobook, voiceProfileURL: voiceURL)
+            generationQueue.enqueueChapters(
+                chaptersToGenerate,
+                of: currentAudiobook,
+                voiceID: voiceID(for: currentAudiobook)
+            )
         }
 
         showGenerationProgressSheet = true
@@ -616,10 +610,8 @@ struct ActiveReaderView: View {
         }
     }
 
-    private func resolveVoiceProfileURL(for audiobook: Audiobook) -> URL? {
-        let profileID = audiobook.voiceProfileID ?? dataStore.settings.defaultVoiceProfileID
-        guard let profileID else { return nil }
-        return dataStore.voiceProfiles.first(where: { $0.id == profileID })?.referenceAudioURL
+    private func voiceID(for audiobook: Audiobook) -> String {
+        audiobook.voiceID ?? dataStore.settings.voiceID
     }
 
     private func configurePlaybackQueue(currentURL: URL?) {

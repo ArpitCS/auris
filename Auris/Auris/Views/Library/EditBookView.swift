@@ -280,7 +280,7 @@ struct EditBookView: View {
             coverImageURL: coverImageURL,
             sourceFileURL: book.sourceFileURL,
             chapters: book.chapters,
-            voiceProfileID: book.voiceProfileID,
+            voiceID: book.voiceID,
             createdAt: book.createdAt,
             lastOpenedAt: book.lastOpenedAt
         )

@@ -293,7 +293,7 @@ struct NewProjectView: View {
                     coverImageURL: nil,
                     sourceFileURL: manuscriptURL,
                     chapters: chapters,
-                    voiceProfileID: nil,
+                    voiceID: nil,
                     createdAt: now,
                     lastOpenedAt: nil
                 )

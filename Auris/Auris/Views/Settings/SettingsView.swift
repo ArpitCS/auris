@@ -88,17 +88,14 @@ struct SettingsView: View {
 
                 settingsCard {
                     VStack(alignment: .leading, spacing: AurisSpacing.md) {
-                        Text("Default Voice Profile")
+                        Text("Default Voice")
                             .font(AurisFonts.bodyBold)
                             .foregroundStyle(AurisColors.textPrimary)
 
-                        Picker("Default Voice Profile", selection: defaultVoiceProfileBinding) {
-                            Text("None")
-                                .tag(Optional<UUID>.none)
-
-                            ForEach(dataStore.voiceProfiles.sorted(by: { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending })) { profile in
-                                Text(profile.name)
-                                    .tag(Optional(profile.id))
+                        Picker("Default Voice", selection: defaultVoiceBinding) {
+                            ForEach(KokoroVoice.all) { voice in
+                                Text("\(voice.name) (\(voice.subtitle))")
+                                    .tag(voice.id)
                             }
                         }
                         .labelsHidden()
@@ -168,12 +165,12 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: AurisSpacing.lg) {
                 tabHeader(
                     title: "Model",
-                    subtitle: "Manage your local F5-TTS model package and status."
+                    subtitle: "Manage the on-device voice model. Everything runs locally; nothing is sent to a server."
                 )
 
                 settingsCard {
                     VStack(alignment: .leading, spacing: AurisSpacing.md) {
-                        Text("F5-TTS v\(dataStore.settings.modelVersion ?? "main")")
+                        Text(KokoroModelStore.displayName)
                             .font(AurisFonts.headingSerif)
                             .tracking(AurisFonts.headingSerifTracking)
                             .foregroundStyle(AurisColors.textPrimary)
@@ -221,7 +218,9 @@ struct SettingsView: View {
                             .font(AurisFonts.bodyBold)
                             .foregroundStyle(AurisColors.textPrimary)
 
-                        Text("~900 MB (varies by runtime cache and package updates)")
+                        Text(ttsEngine.isModelInstalled
+                            ? formatBytes(KokoroModelStore.installedSizeBytes())
+                            : "~\(TTSEngine.approximateDownloadMB) MB download")
                             .font(AurisFonts.caption)
                             .foregroundStyle(AurisColors.textSecondary)
 
@@ -231,10 +230,17 @@ struct SettingsView: View {
                             .font(AurisFonts.bodyBold)
                             .foregroundStyle(AurisColors.textPrimary)
 
-                        Text(Persistence.audioCacheDirectory.path)
+                        Text(KokoroModelStore.directory.path)
                             .font(.system(size: 12, weight: .regular, design: .monospaced))
                             .foregroundStyle(AurisColors.textSecondary)
                             .textSelection(.enabled)
+
+                        if ttsEngine.isModelInstalled {
+                            Button("Delete Model", role: .destructive) {
+                                Task { await deleteModel() }
+                            }
+                            .buttonStyle(.bordered)
+                        }
                     }
                 }
             }
@@ -383,11 +389,11 @@ struct SettingsView: View {
             }
     }
 
-    private var defaultVoiceProfileBinding: Binding<UUID?> {
+    private var defaultVoiceBinding: Binding<String> {
         Binding(
-            get: { dataStore.settings.defaultVoiceProfileID },
+            get: { dataStore.settings.voiceID },
             set: { newValue in
-                updateSettings(defaultVoiceProfileID: newValue)
+                updateSettings(voiceID: newValue)
             }
         )
     }
@@ -421,7 +427,7 @@ struct SettingsView: View {
     }
 
     private func updateSettings(
-        defaultVoiceProfileID: UUID?? = nil,
+        voiceID: String? = nil,
         defaultBindingColor: String? = nil,
         modelVersion: String?? = nil,
         readingFontSizePreference: ReadingFontSizePreference? = nil,
@@ -429,11 +435,11 @@ struct SettingsView: View {
     ) {
         let current = dataStore.settings
         let updated = AppSettings(
-            defaultVoiceProfileID: defaultVoiceProfileID ?? current.defaultVoiceProfileID,
             defaultBindingColor: defaultBindingColor ?? current.defaultBindingColor,
             modelVersion: modelVersion ?? current.modelVersion,
             readingFontSizePreference: readingFontSizePreference ?? current.readingFontSizePreference,
-            openAtLoginEnabled: openAtLoginEnabled ?? current.openAtLoginEnabled
+            openAtLoginEnabled: openAtLoginEnabled ?? current.openAtLoginEnabled,
+            voiceID: voiceID ?? current.voiceID
         )
         dataStore.updateSettings(updated)
     }
@@ -486,7 +492,7 @@ struct SettingsView: View {
                 guard
                     chapter.generationStatus == .completed,
                     let audioURL = chapter.audioFileURL,
-                    audioURL.pathExtension.lowercased() == "wav"
+                    ["wav", "m4a"].contains(audioURL.pathExtension.lowercased())
                 else {
                     return chapter
                 }
@@ -523,7 +529,7 @@ struct SettingsView: View {
                     coverImageURL: book.coverImageURL,
                     sourceFileURL: book.sourceFileURL,
                     chapters: updatedChapters,
-                    voiceProfileID: book.voiceProfileID,
+                    voiceID: book.voiceID,
                     createdAt: book.createdAt,
                     lastOpenedAt: book.lastOpenedAt
                 )
@@ -533,9 +539,9 @@ struct SettingsView: View {
 
         recalculateAudioCacheSize()
         if removedFiles > 0 {
-            ToastManager.shared.showToast(message: "Removed \(removedFiles) generated chapter WAV file\(removedFiles == 1 ? "" : "s").", style: .success)
+            ToastManager.shared.showToast(message: "Removed \(removedFiles) generated chapter audio file\(removedFiles == 1 ? "" : "s").", style: .success)
         } else {
-            ToastManager.shared.showToast(message: "No generated chapter WAV files found.", style: .success)
+            ToastManager.shared.showToast(message: "No generated chapter audio files found.", style: .success)
         }
     }
 
@@ -559,6 +565,15 @@ struct SettingsView: View {
         }
 
         isDownloadingModel = false
+    }
+
+    private func deleteModel() async {
+        do {
+            try await ttsEngine.deleteModel()
+            ToastManager.shared.showToast(message: "Voice model deleted.", style: .success)
+        } catch {
+            ToastManager.shared.showToast(message: "Could not delete the model: \(error.localizedDescription)", style: .error)
+        }
     }
 
     private func syncOpenAtLogin(_ enabled: Bool) {

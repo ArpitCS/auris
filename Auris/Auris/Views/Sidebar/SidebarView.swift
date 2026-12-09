@@ -77,10 +77,10 @@ struct SidebarView: View {
             )
 
             SidebarLinkRow(
-                title: "Voice Lab",
-                systemImage: "mic",
-                isActive: isVoiceLabActive,
-                action: { router.selectedRoute = .voiceLab }
+                title: "Voices",
+                systemImage: "waveform",
+                isActive: isVoicesActive,
+                action: { router.selectedRoute = .voices }
             )
         }
     }
@@ -100,8 +100,8 @@ struct SidebarView: View {
         return false
     }
 
-    private var isVoiceLabActive: Bool {
-        if case .voiceLab = router.selectedRoute { return true }
+    private var isVoicesActive: Bool {
+        if case .voices = router.selectedRoute { return true }
         return false
     }
 }
