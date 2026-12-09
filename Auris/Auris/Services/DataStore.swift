@@ -36,6 +36,7 @@ final class DataStore: ObservableObject {
     }
 
     func deleteAudiobook(id: UUID) {
+        AudioPlayerService.shared.stopIfPlaying(bookID: id)
         audiobooks.removeAll { $0.id == id }
         saveLibrary()
     }

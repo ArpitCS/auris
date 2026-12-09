@@ -346,7 +346,7 @@ private enum BindingColor: CaseIterable {
         case .burntOrange:
             return "#8B3A1C"
         case .royalBlue:
-            return "#1A3A6B"
+            return "#4B2E6B"
         }
     }
 

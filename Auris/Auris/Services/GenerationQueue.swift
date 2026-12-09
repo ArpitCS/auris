@@ -190,6 +190,7 @@ final class GenerationQueue: ObservableObject {
 
         // A newer run may have started after cancelAll(); only the current run resets shared state.
         guard processingRunID == runID else { return }
+        queue.removeAll { $0.status == .completed }
         isGenerating = false
         currentJobProgress = 0
         processingTask = nil

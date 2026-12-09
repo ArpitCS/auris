@@ -35,6 +35,8 @@ final class TTSEngine: ObservableObject {
 
     @Published private(set) var modelState: ModelState = .notLoaded
     @Published private(set) var isModelInstalled = false
+    /// 0...1 while the model is downloading, otherwise nil. Drives the toolbar activity indicator.
+    @Published private(set) var downloadFraction: Double?
 
     private let engine = KokoroEngine()
     private let logger = Logger(subsystem: "com.arpit.Auris", category: "TTSEngine")
@@ -55,7 +57,16 @@ final class TTSEngine: ObservableObject {
         do {
             if !KokoroModelStore.isInstalled() {
                 modelState = .downloading
-                try await KokoroModelStore.install { completed, total in
+                defer { downloadFraction = nil }
+                downloadFraction = 0
+                try await KokoroModelStore.install { [weak self] completed, total in
+                    if total > 0 {
+                        let fraction = Double(completed) / Double(total)
+                        Task { @MainActor [weak self] in
+                            guard let self, self.modelState == .downloading else { return }
+                            self.downloadFraction = fraction
+                        }
+                    }
                     guard let downloadProgress else { return }
                     let progress = Progress(totalUnitCount: total)
                     progress.completedUnitCount = completed

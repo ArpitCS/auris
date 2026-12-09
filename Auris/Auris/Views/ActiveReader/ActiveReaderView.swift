@@ -7,7 +7,7 @@ struct ActiveReaderView: View {
 
     @EnvironmentObject var dataStore: DataStore
     @StateObject private var generationQueue = GenerationQueue.shared
-    @StateObject private var audioPlayer = AudioPlayerService()
+    @ObservedObject private var audioPlayer = AudioPlayerService.shared
 
     @State private var selectedChapterID: UUID?
     @State private var activeChapterID: UUID?
@@ -17,7 +17,6 @@ struct ActiveReaderView: View {
     @State private var showGenerationProgressSheet = false
     @State private var bookToEdit: Audiobook?
     @State private var showChapterEditor = false
-    @State private var skipNextChapterSave = false
     @State private var bookToDelete: Audiobook?
 
     var body: some View {
@@ -46,18 +45,11 @@ struct ActiveReaderView: View {
             if selectedChapterID == nil {
                 selectedChapterID = currentAudiobook.chapters.first?.id
             }
-            configurePlaybackQueue(currentURL: currentPlayingURL)
+            syncWithSharedPlayer()
             restorePlaybackPosition()
         }
-        .onDisappear { savePlaybackPosition() }
-        .onReceive(Timer.publish(every: 5, on: .main, in: .common).autoconnect()) { _ in
-            if audioPlayer.isPlaying { savePlaybackPosition() }
-        }
-        .onChange(of: audioPlayer.isPlaying) { _, playing in
-            if !playing { savePlaybackPosition() }
-        }
         .onChange(of: currentAudiobook.chapters) { _, _ in
-            configurePlaybackQueue(currentURL: currentPlayingURL)
+            reconfigureQueueIfOwned()
         }
         .onChange(of: audioPlayer.currentURL) { _, newValue in
             guard let newValue,
@@ -66,11 +58,6 @@ struct ActiveReaderView: View {
 
             activeChapterID = chapter.id
             selectedChapterID = chapter.id
-            if skipNextChapterSave {
-                skipNextChapterSave = false
-            } else {
-                PlaybackProgressStore.save(bookID: currentAudiobook.id, chapterID: chapter.id, seconds: 0)
-            }
         }
         .sheet(isPresented: $showGenerationProgressSheet) {
             GenerationProgressView(
@@ -190,121 +177,123 @@ struct ActiveReaderView: View {
     private func chapterRow(_ chapter: Chapter) -> some View {
         let isPlayingChapter = chapter.id == activeChapterID
         let completed = chapter.generationStatus == .completed && chapter.audioFileURL != nil
-        let isUnvoiced = !completed
         let queueJob = generationQueue.queue.first(where: { $0.chapterID == chapter.id })
         let queuedProgress = queueJob?.progress ?? 0
         let isGenerating = queueJob?.status == .generating
+        let isQueued = queueJob?.status == .pending
+        let isFailed = queueJob?.status == .failed || chapter.generationStatus == .failed
+        let words = wordCount(chapter.rawText)
 
         return Button {
             selectedChapterID = chapter.id
             if completed, let audioURL = chapter.audioFileURL {
                 activeChapterID = chapter.id
                 configurePlaybackQueue(currentURL: audioURL)
-                audioPlayer.play(url: audioURL)
+                if isPlayingChapter {
+                    audioPlayer.togglePlayPause()
+                } else {
+                    audioPlayer.play(url: audioURL)
+                }
             }
         } label: {
-            HStack(alignment: .top, spacing: AurisSpacing.sm) {
-                if isPlayingChapter {
-                    Rectangle()
-                        .fill(AurisColors.accent)
-                        .frame(width: 4)
-                        .clipShape(RoundedRectangle(cornerRadius: 2))
-                } else {
-                    Color.clear
-                        .frame(width: 4)
-                }
+            HStack(alignment: .center, spacing: AurisSpacing.sm + 4) {
+                chapterGlyph(
+                    isPlaying: isPlayingChapter, completed: completed, isGenerating: isGenerating,
+                    isFailed: isFailed, progress: queuedProgress
+                )
 
-                VStack(alignment: .leading, spacing: AurisSpacing.xs) {
+                VStack(alignment: .leading, spacing: 5) {
                     Text(chapterDisplayTitle(chapter))
                         .font(AurisFonts.headingSerif)
                         .tracking(AurisFonts.headingSerifTracking)
                         .foregroundStyle(AurisColors.textPrimary)
                         .multilineTextAlignment(.leading)
-                        .lineLimit(3)
+                        .lineLimit(2)
 
                     if isPlayingChapter {
                         playbackProgressRow
-
-                        HStack {
-                            Text(formatMMSS(audioPlayer.currentTime))
-                            Spacer()
-                            Text("\(Int(chapterProgress * 100))%")
-                        }
-                        .font(AurisFonts.small)
-                        .foregroundStyle(AurisColors.textSecondary)
-
-                        HStack {
-                            Text("\(formatMMSS(audioPlayer.currentTime)) / \(formatMMSS(audioPlayer.duration))")
-                                .font(AurisFonts.small)
-                                .foregroundStyle(AurisColors.textSecondary)
-
-                            Spacer()
-
-                            Image(systemName: "speaker.wave.2.fill")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(AurisColors.accent)
-                                .symbolEffect(.pulse.byLayer, options: .repeating, value: audioPlayer.isPlaying)
-                        }
-                    } else if completed {
-                        HStack {
-                            Text("Completed • \(formatMMSS(chapter.durationSeconds ?? 0))")
-                                .font(AurisFonts.small)
-                                .foregroundStyle(AurisColors.textSecondary)
-
-                            Spacer()
-
-                            Image(systemName: "checkmark.circle")
-                                .font(.system(size: 12, weight: .regular))
-                                .foregroundStyle(AurisColors.textSecondary)
-                        }
+                        Text("\(formatMMSS(audioPlayer.currentTime)) / \(formatMMSS(audioPlayer.duration))")
+                            .font(AurisFonts.small)
+                            .monospacedDigit()
+                            .foregroundStyle(AurisColors.accent)
                     } else if isGenerating {
-                        GeometryReader { proxy in
-                            ZStack(alignment: .leading) {
-                                RoundedRectangle(cornerRadius: 2)
-                                    .fill(AurisColors.borderStrong)
-                                RoundedRectangle(cornerRadius: 2)
-                                    .fill(AurisColors.accent)
-                                    .frame(width: proxy.size.width * queuedProgress)
-                            }
-                        }
-                        .frame(height: 4)
-
-                        Text("Generating • \(Int(queuedProgress * 100))%")
+                        playbackBar(fraction: queuedProgress)
+                        Text("Generating \u{2022} \(Int(queuedProgress * 100))%")
                             .font(AurisFonts.small)
                             .foregroundStyle(AurisColors.textSecondary)
-                    } else if isUnvoiced {
-                        HStack {
-                            Label("Text only", systemImage: "doc.text")
-                                .font(AurisFonts.small)
-                                .foregroundStyle(AurisColors.textSecondary)
-
-                            Spacer()
-
-                            Button("Generate Voice") {
-                                enqueueChapter(chapter)
-                            }
-                            .buttonStyle(.plain)
+                    } else if completed {
+                        Text("\(formatMMSS(chapter.durationSeconds ?? 0)) \u{2022} \(words.formatted()) words")
                             .font(AurisFonts.small)
-                            .foregroundStyle(AurisColors.accent)
-                            .padding(.horizontal, AurisSpacing.sm)
-                            .padding(.vertical, 6)
-                            .overlay {
-                                Capsule()
-                                    .stroke(AurisColors.accent, lineWidth: 1)
-                            }
-                        }
+                            .monospacedDigit()
+                            .foregroundStyle(AurisColors.textSecondary)
+                    } else if isFailed {
+                        Text("Generation failed")
+                            .font(AurisFonts.small)
+                            .foregroundStyle(AurisColors.destructive)
+                    } else {
+                        Text("\(words.formatted()) words \u{2022} \(isQueued ? "Queued" : "Text only")")
+                            .font(AurisFonts.small)
+                            .foregroundStyle(AurisColors.textSecondary)
                     }
                 }
+
+                Spacer(minLength: 0)
+
+                if !completed && !isGenerating && !isQueued {
+                    Button(isFailed ? "Retry" : "Generate") {
+                        enqueueChapter(chapter)
+                    }
+                    .buttonStyle(.plain)
+                    .font(AurisFonts.small)
+                    .foregroundStyle(AurisColors.accent)
+                    .padding(.horizontal, AurisSpacing.sm + 2)
+                    .padding(.vertical, 5)
+                    .overlay { Capsule().stroke(AurisColors.accent.opacity(0.7), lineWidth: 1) }
+                }
             }
-            .padding(.vertical, AurisSpacing.sm)
-            .padding(.trailing, AurisSpacing.sm)
-            .padding(.leading, AurisSpacing.xs)
+            .padding(.horizontal, AurisSpacing.sm + 4)
+            .padding(.vertical, AurisSpacing.sm + 2)
             .background(
-                RoundedRectangle(cornerRadius: AurisRadius.button)
-                    .fill(isPlayingChapter ? AurisColors.surfaceElevated : Color.clear)
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(isPlayingChapter ? AurisColors.accent.opacity(0.10) : AurisColors.surface.opacity(completed ? 0.9 : 0.4))
             )
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(isPlayingChapter ? AurisColors.accent.opacity(0.55) : AurisColors.border, lineWidth: 1)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(chapterDisplayTitle(chapter))
+    }
+
+    @ViewBuilder
+    private func chapterGlyph(isPlaying: Bool, completed: Bool, isGenerating: Bool, isFailed: Bool, progress: Double) -> some View {
+        ZStack {
+            if isGenerating {
+                Circle().stroke(AurisColors.borderStrong, lineWidth: 2.5)
+                Circle()
+                    .trim(from: 0, to: max(progress, 0.04))
+                    .stroke(AurisColors.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            } else {
+                Circle().fill(isPlaying ? AurisColors.accent : (completed ? AurisColors.accent.opacity(0.14) : AurisColors.backgroundSecondary))
+                Image(systemName: isFailed ? "exclamationmark" : (isPlaying && audioPlayer.isPlaying ? "pause.fill" : (completed ? "play.fill" : "text.alignleft")))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(isPlaying ? Color.white : (isFailed ? AurisColors.destructive : (completed ? AurisColors.accent : AurisColors.textSecondary)))
+            }
+        }
+        .frame(width: 32, height: 32)
+    }
+
+    private func playbackBar(fraction: Double) -> some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(AurisColors.borderStrong)
+                Capsule().fill(AurisColors.accent).frame(width: proxy.size.width * min(max(fraction, 0), 1))
+            }
+        }
+        .frame(height: 4)
     }
 
     private var playbackProgressRow: some View {
@@ -356,12 +345,15 @@ struct ActiveReaderView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: AurisSpacing.lg) {
                             if let chapter = selectedChapter {
-                                Text("CHAPTER \(chapter.index + 1)")
-                                    .font(AurisFonts.caption)
-                                    .tracking(2.5)
-                                    .foregroundStyle(AurisColors.accent)
-                                    .textCase(.uppercase)
-                                    .id(chapter.id)
+                                // Skip the eyebrow when the heading already says "Chapter …".
+                                if !chapterDisplayTitle(chapter).lowercased().hasPrefix("chapter") {
+                                    Text("CHAPTER \(chapter.index + 1)")
+                                        .font(AurisFonts.caption)
+                                        .tracking(2.5)
+                                        .foregroundStyle(AurisColors.accent)
+                                        .textCase(.uppercase)
+                                }
+                                Color.clear.frame(height: 0).id(chapter.id)
 
                                 Text(chapterDisplayTitle(chapter))
                                     .font(readerHeadingFont(metrics: metrics))
@@ -584,8 +576,7 @@ struct ActiveReaderView: View {
     }
 
     private var authorMeta: String {
-        let year = Calendar.current.component(.year, from: currentAudiobook.createdAt)
-        return "\(currentAudiobook.author) • \(year)"
+        currentAudiobook.author
     }
 
     private func chapterDisplayTitle(_ chapter: Chapter) -> String {
@@ -622,11 +613,6 @@ struct ActiveReaderView: View {
         audiobook.voiceID ?? dataStore.settings.voiceID
     }
 
-    private func savePlaybackPosition() {
-        guard let activeChapterID, audioPlayer.currentTime > 0, audioPlayer.playerURL != nil else { return }
-        PlaybackProgressStore.save(bookID: currentAudiobook.id, chapterID: activeChapterID, seconds: audioPlayer.currentTime)
-    }
-
     /// Re-opens the chapter the listener left off in, paused at the saved position.
     private func restorePlaybackPosition() {
         guard audioPlayer.playerURL == nil,
@@ -644,8 +630,25 @@ struct ActiveReaderView: View {
         selectedChapterID = chapter.id
         activeChapterID = chapter.id
         configurePlaybackQueue(currentURL: url)
-        skipNextChapterSave = audioPlayer.currentURL != url
         audioPlayer.play(url: url, startAt: start, autoplay: false)
+    }
+
+    /// If the shared player is already playing a chapter of this book (e.g. started from the mini
+    /// player), reflect it in the reader instead of resetting the queue.
+    private func syncWithSharedPlayer() {
+        guard let nowPlaying = audioPlayer.nowPlaying, nowPlaying.bookID == currentAudiobook.id else {
+            reconfigureQueueIfOwned()
+            return
+        }
+        activeChapterID = nowPlaying.chapterID
+        selectedChapterID = nowPlaying.chapterID
+        configurePlaybackQueue(currentURL: audioPlayer.playerURL)
+    }
+
+    /// Rebuilds the queue unless the shared player is busy with a different book.
+    private func reconfigureQueueIfOwned() {
+        if let nowPlaying = audioPlayer.nowPlaying, nowPlaying.bookID != currentAudiobook.id { return }
+        configurePlaybackQueue(currentURL: currentPlayingURL)
     }
 
     private func configurePlaybackQueue(currentURL: URL?) {
@@ -713,7 +716,7 @@ struct ActiveReaderView: View {
             topPadding: topPadding,
             columnSpacing: columnSpacing,
             leftPanelWidth: leftPanelWidth,
-            playbackReservedHeight: 156,
+            playbackReservedHeight: 196,
             playbackBottomPadding: 24,
             playbackBarWidth: playbackBarWidth,
             readerHorizontalInset: compact ? 40 : 68,

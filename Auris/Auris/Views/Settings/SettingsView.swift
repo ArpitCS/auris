@@ -3,12 +3,40 @@ import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
-    enum Tab: Hashable {
-        case general
-        case model
-        case pronunciation
-        case storage
-        case about
+    enum Tab: String, Hashable, CaseIterable, Identifiable {
+        case general, model, pronunciation, storage, about
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .general: return "General"
+            case .model: return "Voice Model"
+            case .pronunciation: return "Pronunciation"
+            case .storage: return "Storage"
+            case .about: return "About"
+            }
+        }
+
+        var icon: String {
+            switch self {
+            case .general: return "slider.horizontal.3"
+            case .model: return "cpu"
+            case .pronunciation: return "text.bubble"
+            case .storage: return "externaldrive"
+            case .about: return "info.circle"
+            }
+        }
+
+        var subtitle: String {
+            switch self {
+            case .general: return "Defaults for narration, covers and reading."
+            case .model: return "The on-device voice model. Everything runs locally; nothing is sent to a server."
+            case .pronunciation: return "Teach the narrator how to say names and unusual words."
+            case .storage: return "Generated audio and where Auris keeps its files."
+            case .about: return "Version and project links."
+            }
+        }
     }
 
     @EnvironmentObject var dataStore: DataStore
@@ -19,6 +47,8 @@ struct SettingsView: View {
     @State private var downloadProgress: Double = 0
 
     @State private var audioCacheSizeBytes: Int64 = 0
+    @State private var confirmDeleteModel = false
+    @State private var confirmClearAudio = false
 
     var onDone: () -> Void
 
@@ -31,330 +61,302 @@ struct SettingsView: View {
     ]
 
     var body: some View {
-        VStack(spacing: 0) {
-            TabView(selection: $selectedTab) {
-                generalTab
-                    .tabItem {
-                        Label("General", systemImage: "gearshape")
-                    }
-                    .tag(Tab.general)
+        HStack(spacing: 0) {
+            navigation
+                .frame(width: 232)
 
-                modelTab
-                    .tabItem {
-                        Label("Model", systemImage: "cpu")
-                    }
-                    .tag(Tab.model)
+            Rectangle().fill(AurisColors.borderStrong).frame(width: 1)
 
-                pronunciationTab
-                    .tabItem {
-                        Label("Pronunciation", systemImage: "text.bubble")
-                    }
-                    .tag(Tab.pronunciation)
-
-                storageTab
-                    .tabItem {
-                        Label("Storage", systemImage: "externaldrive")
-                    }
-                    .tag(Tab.storage)
-
-                aboutTab
-                    .tabItem {
-                        Label("About", systemImage: "info.circle")
-                    }
-                    .tag(Tab.about)
-            }
-            .tabViewStyle(.sidebarAdaptable)
-
-            Divider()
-
-            HStack {
-                Spacer()
-                Button("Done") {
-                    onDone()
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: AurisSpacing.xs) {
+                    Text(selectedTab.title)
+                        .font(AurisFonts.displayTitle)
+                        .tracking(AurisFonts.displayTitleTracking)
+                        .foregroundStyle(AurisColors.textPrimary)
+                    Text(selectedTab.subtitle)
+                        .font(AurisFonts.caption)
+                        .foregroundStyle(AurisColors.textSecondary)
                 }
-                .keyboardShortcut(.defaultAction)
-                .buttonStyle(.borderedProminent)
-                .tint(AurisColors.accent)
+                .padding(.horizontal, AurisSpacing.xl)
+                .padding(.top, AurisSpacing.xl)
+                .padding(.bottom, AurisSpacing.md)
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: AurisSpacing.lg) {
+                        switch selectedTab {
+                        case .general: generalTab
+                        case .model: modelTab
+                        case .pronunciation: PronunciationEditor()
+                        case .storage: storageTab
+                        case .about: aboutTab
+                        }
+                    }
+                    .frame(maxWidth: 640, alignment: .leading)
+                    .padding(.horizontal, AurisSpacing.xl)
+                    .padding(.bottom, AurisSpacing.xl)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
-            .padding(AurisSpacing.md)
-            .background(AurisColors.backgroundSecondary.opacity(0.35))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(AurisColors.background)
         }
         .background(AurisColors.background)
-        .onAppear {
-            recalculateAudioCacheSize()
+        .tint(AurisColors.accent)
+        .onAppear { recalculateAudioCacheSize() }
+        .confirmationDialog("Delete the voice model?", isPresented: $confirmDeleteModel) {
+            Button("Delete Model", role: .destructive) { Task { await deleteModel() } }
+        } message: {
+            Text("You'll need to download it again (~\(TTSEngine.approximateDownloadMB) MB) before generating audio.")
+        }
+        .confirmationDialog("Clear all generated audio?", isPresented: $confirmClearAudio) {
+            Button("Clear Audio", role: .destructive) { clearRegeneratedAudio() }
+        } message: {
+            Text("Chapters go back to text-only. You can regenerate them at any time.")
         }
     }
 
+    // MARK: - Navigation
+
+    private var navigation: some View {
+        VStack(alignment: .leading, spacing: AurisSpacing.lg) {
+            VStack(alignment: .leading, spacing: AurisSpacing.xs) {
+                Text("Auris")
+                    .font(AurisFonts.brandTitle)
+                    .foregroundStyle(AurisColors.accent)
+                Text("Settings")
+                    .font(AurisFonts.small)
+                    .foregroundStyle(AurisColors.textSecondary)
+            }
+
+            VStack(alignment: .leading, spacing: AurisSpacing.xs) {
+                ForEach(Tab.allCases) { tab in
+                    Button { selectedTab = tab } label: {
+                        HStack(spacing: AurisSpacing.sm) {
+                            Image(systemName: tab.icon)
+                                .font(.system(size: 15))
+                                .frame(width: 18)
+                            Text(tab.title).font(AurisFonts.body)
+                            Spacer(minLength: 0)
+                        }
+                        .foregroundStyle(selectedTab == tab ? AurisColors.accent : AurisColors.textPrimary)
+                        .padding(.horizontal, AurisSpacing.sm)
+                        .padding(.vertical, AurisSpacing.sm)
+                        .background(selectedTab == tab ? AurisColors.sidebarActiveBackground : Color.clear)
+                        .clipShape(RoundedRectangle(cornerRadius: AurisRadius.button))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Spacer()
+
+            Button(action: onDone) {
+                Text("Done")
+                    .font(AurisFonts.bodyBold)
+                    .foregroundStyle(Color.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, AurisSpacing.sm)
+                    .background(AurisColors.accent)
+                    .clipShape(RoundedRectangle(cornerRadius: AurisRadius.button))
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.defaultAction)
+        }
+        .padding(AurisSpacing.md)
+        .padding(.top, AurisSpacing.sm)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(AurisColors.backgroundSecondary)
+    }
+
+    // MARK: - General
+
+    @ViewBuilder
     private var generalTab: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: AurisSpacing.lg) {
-                tabHeader(
-                    title: "General",
-                    subtitle: "Set defaults for voice, reading preferences, and launch behavior."
-                )
-
-                settingsCard {
-                    VStack(alignment: .leading, spacing: AurisSpacing.md) {
-                        Text("Default Voice")
-                            .font(AurisFonts.bodyBold)
-                            .foregroundStyle(AurisColors.textPrimary)
-
-                        Picker("Default Voice", selection: defaultVoiceBinding) {
-                            ForEach(KokoroVoice.all) { voice in
-                                Text("\(voice.name) (\(voice.subtitle))")
-                                    .tag(voice.id)
-                            }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
+        SettingsSection("Narration") {
+            SettingsRow("Default voice", subtitle: "Used for new audiobooks. Change per book in Edit Details.") {
+                Picker("Default voice", selection: defaultVoiceBinding) {
+                    ForEach(KokoroVoice.all) { voice in
+                        Text("\(voice.name) (\(voice.subtitle))").tag(voice.id)
                     }
                 }
-
-                settingsCard {
-                    VStack(alignment: .leading, spacing: AurisSpacing.md) {
-                        Text("Default Binding Color")
-                            .font(AurisFonts.bodyBold)
-                            .foregroundStyle(AurisColors.textPrimary)
-
-                        Picker("Default Binding Color", selection: defaultBindingColorBinding) {
-                            ForEach(bindingColorOptions, id: \.hex) { option in
-                                HStack(spacing: AurisSpacing.sm) {
-                                    Circle()
-                                        .fill(Color(hex: option.hex))
-                                        .frame(width: 10, height: 10)
-                                    Text(option.name)
-                                }
-                                .tag(option.hex)
-                            }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
-
-                        HStack(spacing: AurisSpacing.sm) {
-                            Circle()
-                                .fill(Color(hex: dataStore.settings.defaultBindingColor))
-                                .frame(width: 14, height: 14)
-                            Text(dataStore.settings.defaultBindingColor)
-                                .font(AurisFonts.small)
-                                .foregroundStyle(AurisColors.textSecondary)
-                        }
-                    }
-                }
-
-                settingsCard {
-                    VStack(alignment: .leading, spacing: AurisSpacing.md) {
-                        Text("Reading Font Size")
-                            .font(AurisFonts.bodyBold)
-                            .foregroundStyle(AurisColors.textPrimary)
-
-                        Picker("Reading Font Size", selection: readingFontSizeBinding) {
-                            ForEach(ReadingFontSizePreference.allCases, id: \.self) { option in
-                                Text(option.label).tag(option)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                }
-
-                settingsCard {
-                    Toggle("Open at Login", isOn: openAtLoginBinding)
-                        .font(AurisFonts.body)
-                        .foregroundStyle(AurisColors.textPrimary)
-                        .toggleStyle(.switch)
-                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
             }
-            .padding(AurisSpacing.xl)
+        }
+
+        SettingsSection("Appearance") {
+            SettingsRow("Default cover colour", subtitle: "Starting binding colour for new projects.") {
+                HStack(spacing: 10) {
+                    ForEach(bindingColorOptions, id: \.hex) { option in
+                        let selected = dataStore.settings.defaultBindingColor.uppercased() == option.hex.uppercased()
+                        Button { updateSettings(defaultBindingColor: option.hex) } label: {
+                            Circle()
+                                .fill(Color(hex: option.hex))
+                                .frame(width: 22, height: 22)
+                                .overlay {
+                                    Circle().stroke(AurisColors.accent, lineWidth: selected ? 2 : 0).padding(-4)
+                                }
+                        }
+                        .buttonStyle(.plain)
+                        .help(option.name)
+                        .accessibilityLabel(option.name)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+                .padding(4)
+            }
+            SettingsDivider()
+            SettingsRow("Reading text size") {
+                Picker("Reading text size", selection: readingFontSizeBinding) {
+                    ForEach(ReadingFontSizePreference.allCases, id: \.self) { option in
+                        Text(option.label).tag(option)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 210)
+            }
+        }
+
+        SettingsSection("Startup") {
+            SettingsRow("Open at login") {
+                Toggle("Open at login", isOn: openAtLoginBinding)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+            }
         }
     }
 
+    // MARK: - Model
+
+    @ViewBuilder
     private var modelTab: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: AurisSpacing.lg) {
-                tabHeader(
-                    title: "Model",
-                    subtitle: "Manage the on-device voice model. Everything runs locally; nothing is sent to a server."
-                )
+        SettingsSection("Installed model") {
+            VStack(alignment: .leading, spacing: AurisSpacing.md) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(KokoroModelStore.displayName)
+                        .font(AurisFonts.headingSerif)
+                        .tracking(AurisFonts.headingSerifTracking)
+                        .foregroundStyle(AurisColors.textPrimary)
+                    Spacer()
+                    SettingsPill(
+                        text: ttsEngine.isModelInstalled ? "Ready" : "Not downloaded",
+                        color: ttsEngine.isModelInstalled ? .green : AurisColors.textSecondary
+                    )
+                }
 
-                settingsCard {
-                    VStack(alignment: .leading, spacing: AurisSpacing.md) {
-                        Text(KokoroModelStore.displayName)
-                            .font(AurisFonts.headingSerif)
-                            .tracking(AurisFonts.headingSerifTracking)
-                            .foregroundStyle(AurisColors.textPrimary)
-
-                        HStack(spacing: AurisSpacing.sm) {
-                            Circle()
-                                .fill(ttsEngine.isModelInstalled ? Color.green : Color.red)
-                                .frame(width: 10, height: 10)
-
-                            Text(ttsEngine.isModelInstalled ? "Downloaded" : "Not Downloaded")
-                                .font(AurisFonts.caption)
-                                .foregroundStyle(AurisColors.textSecondary)
-                        }
-
-                        if isDownloadingModel {
-                            VStack(alignment: .leading, spacing: AurisSpacing.xs) {
-                                ProgressView(value: downloadProgress, total: 1)
-                                    .progressViewStyle(.linear)
-                                    .tint(AurisColors.accent)
-                                    .frame(maxWidth: 300)
-                                Text("Downloading... \(Int(downloadProgress * 100))%")
-                                    .font(AurisFonts.small)
-                                    .foregroundStyle(AurisColors.textSecondary)
-                            }
-                        } else if !ttsEngine.isModelInstalled {
-                            Button {
-                                Task { await downloadModel() }
-                            } label: {
-                                HStack(spacing: AurisSpacing.sm) {
-                                    Image(systemName: "arrow.down.circle")
-                                    Text("Download Model")
-                                }
-                                .padding(.horizontal, AurisSpacing.md)
-                                .padding(.vertical, AurisSpacing.sm)
-                            }
-                            .buttonStyle(.borderedProminent)
+                if isDownloadingModel {
+                    VStack(alignment: .leading, spacing: AurisSpacing.xs) {
+                        ProgressView(value: downloadProgress, total: 1)
+                            .progressViewStyle(.linear)
                             .tint(AurisColors.accent)
-                        }
+                        Text("Downloading\u{2026} \(Int(downloadProgress * 100))%")
+                            .font(AurisFonts.small)
+                            .foregroundStyle(AurisColors.textSecondary)
                     }
-                }
-
-                settingsCard {
-                    VStack(alignment: .leading, spacing: AurisSpacing.sm) {
-                        Text("Model Size")
-                            .font(AurisFonts.bodyBold)
-                            .foregroundStyle(AurisColors.textPrimary)
-
-                        Text(ttsEngine.isModelInstalled
-                            ? formatBytes(KokoroModelStore.installedSizeBytes())
-                            : "~\(TTSEngine.approximateDownloadMB) MB download")
-                            .font(AurisFonts.caption)
-                            .foregroundStyle(AurisColors.textSecondary)
-
-                        Divider()
-
-                        Text("Storage Location")
-                            .font(AurisFonts.bodyBold)
-                            .foregroundStyle(AurisColors.textPrimary)
-
-                        Text(KokoroModelStore.directory.path)
-                            .font(.system(size: 12, weight: .regular, design: .monospaced))
-                            .foregroundStyle(AurisColors.textSecondary)
-                            .textSelection(.enabled)
-
-                        if ttsEngine.isModelInstalled {
-                            Button("Delete Model", role: .destructive) {
-                                Task { await deleteModel() }
-                            }
-                            .buttonStyle(.bordered)
-                        }
+                } else if !ttsEngine.isModelInstalled {
+                    SettingsButton("Download Model (~\(TTSEngine.approximateDownloadMB) MB)", icon: "arrow.down.circle", prominent: true) {
+                        Task { await downloadModel() }
                     }
                 }
             }
-            .padding(AurisSpacing.xl)
-        }
-    }
+            .padding(AurisSpacing.lg)
 
-    private var pronunciationTab: some View {
-        PronunciationEditor()
-    }
-
-    private var storageTab: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: AurisSpacing.lg) {
-                tabHeader(
-                    title: "Storage",
-                    subtitle: "Inspect cache usage and manage generated audio artifacts."
-                )
-
-                settingsCard {
-                    VStack(alignment: .leading, spacing: AurisSpacing.md) {
-                        Text("Total Audio Cache")
-                            .font(AurisFonts.bodyBold)
-                            .foregroundStyle(AurisColors.textPrimary)
-
-                        Text(formatBytes(audioCacheSizeBytes))
-                            .font(AurisFonts.headingSerif)
-                            .tracking(AurisFonts.headingSerifTracking)
-                            .foregroundStyle(AurisColors.textPrimary)
-
-                        HStack(spacing: AurisSpacing.sm) {
-                            Button("Clear Regenerated Audio") {
-                                clearRegeneratedAudio()
-                            }
-                            .buttonStyle(.bordered)
-
-                            Button("Refresh") {
-                                recalculateAudioCacheSize()
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                    }
-                }
-
-                settingsCard {
-                    VStack(alignment: .leading, spacing: AurisSpacing.md) {
-                        Text("App Support Folder")
-                            .font(AurisFonts.bodyBold)
-                            .foregroundStyle(AurisColors.textPrimary)
-
-                        Text(Persistence.appSupportDirectory.path)
-                            .font(.system(size: 12, weight: .regular, design: .monospaced))
-                            .foregroundStyle(AurisColors.textSecondary)
-                            .textSelection(.enabled)
-
-                        Button("Show in Finder") {
-                            NSWorkspace.shared.activateFileViewerSelecting([Persistence.appSupportDirectory])
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                }
-            }
-            .padding(AurisSpacing.xl)
-        }
-    }
-
-    private var aboutTab: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: AurisSpacing.lg) {
-                tabHeader(
-                    title: "About",
-                    subtitle: "Auris information, build details, and project links."
-                )
-
-                settingsCard {
-                    HStack(alignment: .top, spacing: AurisSpacing.md) {
-                        appIcon
-                            .frame(width: 72, height: 72)
-                            .clipShape(RoundedRectangle(cornerRadius: 16))
-
-                        VStack(alignment: .leading, spacing: AurisSpacing.sm) {
-                            Text("Auris")
-                                .font(AurisFonts.headingSerif)
-                                .tracking(AurisFonts.headingSerifTracking)
-                                .foregroundStyle(AurisColors.textPrimary)
-
-                            Text("Version \(appVersion) (Build \(appBuild))")
-                                .font(AurisFonts.caption)
-                                .foregroundStyle(AurisColors.textSecondary)
-                        }
-                    }
-                }
-
-                settingsCard {
-                    VStack(alignment: .leading, spacing: AurisSpacing.md) {
-                        Link(destination: URL(string: "https://github.com")!) {
-                            Label("View on GitHub", systemImage: "link")
-                        }
-
-                        Link(destination: URL(string: "https://github.com/issues")!) {
-                            Label("Report an Issue", systemImage: "exclamationmark.bubble")
-                        }
-                    }
+            SettingsDivider()
+            SettingsRow("Size on disk") {
+                Text(ttsEngine.isModelInstalled
+                    ? formatBytes(KokoroModelStore.installedSizeBytes())
+                    : "\u{2014}")
                     .font(AurisFonts.body)
+                    .foregroundStyle(AurisColors.textSecondary)
+            }
+            SettingsDivider()
+            SettingsRow("Location", subtitle: KokoroModelStore.directory.path, monospacedSubtitle: true) {
+                SettingsButton("Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([KokoroModelStore.directory])
                 }
             }
-            .padding(AurisSpacing.xl)
+        }
+
+        if ttsEngine.isModelInstalled {
+            SettingsSection("Danger zone", footer: "You can download the model again at any time. Existing audio is kept.") {
+                SettingsRow("Delete model") {
+                    SettingsButton("Delete\u{2026}", destructive: true) {
+                        confirmDeleteModel = true
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Storage
+
+    @ViewBuilder
+    private var storageTab: some View {
+        SettingsSection("Generated audio") {
+            VStack(alignment: .leading, spacing: AurisSpacing.md) {
+                Text(formatBytes(audioCacheSizeBytes))
+                    .font(AurisFonts.displayTitle)
+                    .tracking(AurisFonts.displayTitleTracking)
+                    .foregroundStyle(AurisColors.textPrimary)
+                Text("Chapter audio across \(dataStore.audiobooks.count) book\(dataStore.audiobooks.count == 1 ? "" : "s").")
+                    .font(AurisFonts.caption)
+                    .foregroundStyle(AurisColors.textSecondary)
+                HStack(spacing: AurisSpacing.sm) {
+                    SettingsButton("Clear Generated Audio", destructive: true) { confirmClearAudio = true }
+                    SettingsButton("Refresh") { recalculateAudioCacheSize() }
+                }
+            }
+            .padding(AurisSpacing.lg)
+        }
+
+        SettingsSection("Files") {
+            SettingsRow("App support folder", subtitle: Persistence.appSupportDirectory.path, monospacedSubtitle: true) {
+                SettingsButton("Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([Persistence.appSupportDirectory])
+                }
+            }
+        }
+    }
+
+    // MARK: - About
+
+    @ViewBuilder
+    private var aboutTab: some View {
+        SettingsSection {
+            HStack(spacing: AurisSpacing.md) {
+                appIcon
+                    .frame(width: 64, height: 64)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Auris")
+                        .font(AurisFonts.headingSerif)
+                        .tracking(AurisFonts.headingSerifTracking)
+                        .foregroundStyle(AurisColors.textPrimary)
+                    Text("Version \(appVersion) (Build \(appBuild))")
+                        .font(AurisFonts.caption)
+                        .foregroundStyle(AurisColors.textSecondary)
+                    Text("Turns books into audiobooks, fully on your Mac.")
+                        .font(AurisFonts.small)
+                        .foregroundStyle(AurisColors.textSecondary)
+                }
+                Spacer()
+            }
+            .padding(AurisSpacing.lg)
+        }
+
+        SettingsSection("Links") {
+            SettingsRow("Source code") {
+                Link("GitHub", destination: URL(string: "https://github.com")!)
+                    .font(AurisFonts.body)
+            }
+            SettingsDivider()
+            SettingsRow("Found a problem?") {
+                Link("Report an issue", destination: URL(string: "https://github.com/issues")!)
+                    .font(AurisFonts.body)
+            }
         }
     }
 
@@ -373,31 +375,6 @@ struct SettingsView: View {
                     .background(AurisColors.backgroundSecondary)
             }
         }
-    }
-
-    private func tabHeader(title: String, subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: AurisSpacing.xs) {
-            Text(title)
-                .font(AurisFonts.displayTitle)
-                .tracking(AurisFonts.displayTitleTracking)
-                .foregroundStyle(AurisColors.textPrimary)
-
-            Text(subtitle)
-                .font(AurisFonts.caption)
-                .foregroundStyle(AurisColors.textSecondary)
-        }
-    }
-
-    private func settingsCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        content()
-            .padding(AurisSpacing.lg)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(AurisColors.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay {
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(AurisColors.border)
-            }
     }
 
     private var defaultVoiceBinding: Binding<String> {

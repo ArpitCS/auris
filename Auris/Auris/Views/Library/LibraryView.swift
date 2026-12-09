@@ -171,10 +171,19 @@ struct LibraryView: View {
             LazyVGrid(columns: columns, alignment: .leading, spacing: AurisSpacing.xxl) {
                 AddVolumeCard(action: onSelectNewProject)
 
+                if filteredAndSortedBooks.isEmpty {
+                    Text("No books match \u{201C}\(searchText)\u{201D}.")
+                        .font(AurisFonts.body)
+                        .foregroundStyle(AurisColors.textSecondary)
+                }
+
                 ForEach(filteredAndSortedBooks) { book in
                 BookCard(book: book) {
                     onSelectBook(book)
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(book.title) by \(book.author)")
+                .accessibilityAddTraits(.isButton)
                 .contextMenu {
                     Button("Open") {
                         onSelectBook(book)
@@ -356,9 +365,19 @@ private struct BookCard: View {
             RoundedRectangle(cornerRadius: AurisRadius.subtle)
                 .fill(Color(hex: book.coverColor).opacity(0.85))
                 .overlay {
-                    Image(systemName: "book.closed")
-                        .font(.system(size: 24, weight: .regular))
-                        .foregroundStyle(AurisColors.surface.opacity(0.9))
+                    VStack(spacing: AurisSpacing.sm) {
+                        Text(book.title)
+                            .font(AurisFonts.headingSerif)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(4)
+                            .minimumScaleFactor(0.6)
+                        Rectangle().frame(width: 36, height: 1)
+                        Text(book.author)
+                            .font(AurisFonts.caption)
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(Color.white.opacity(0.9))
+                    .padding(AurisSpacing.md)
                 }
         }
     }

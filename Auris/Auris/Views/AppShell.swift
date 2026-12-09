@@ -56,6 +56,11 @@ struct AppShell: View {
             detailView
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(AurisColors.background)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    MiniPlayerView(hiddenForBookID: readerBookID) { bookID in
+                        router.openActiveReader(audiobookID: bookID)
+                    }
+                }
                 .overlay(alignment: .top) {
                     if let toast = toastManager.currentToast {
                         ToastView(toast: toast, onDismiss: {
@@ -69,6 +74,9 @@ struct AppShell: View {
         }
         .frame(minWidth: minimumWindowWidth, minHeight: minimumWindowHeight)
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                BackgroundActivityIndicator()
+            }
             ToolbarItem(placement: .confirmationAction) {
                 Button {
                     darkModeEnabled.toggle()
@@ -160,6 +168,12 @@ struct AppShell: View {
         case .voices:
             VoicesView()
         }
+    }
+
+    /// The book whose full reader is on screen; the mini player hides itself there.
+    private var readerBookID: UUID? {
+        if case .activeReader(let id) = router.selectedRoute { return id }
+        return nil
     }
 
     private var settingsSheet: some View {
